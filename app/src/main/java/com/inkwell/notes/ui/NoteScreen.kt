@@ -54,6 +54,7 @@ fun NoteScreen(
     recognizer: HandwritingRecognizer,
     onChange: (Note) -> Unit,
     onBack: () -> Unit,
+    onOpenRecording: () -> Unit,
 ) {
     val strokes = remember(note.id) { mutableStateListOf<InkStroke>().also { it.addAll(note.strokes) } }
     val redoStack = remember(note.id) { mutableStateListOf<InkStroke>() }
@@ -93,6 +94,12 @@ fun NoteScreen(
                     .weight(1f)
                     .clickable { draftTitle = note.title; renaming = true }
                     .padding(horizontal = 12.dp),
+            )
+            Text(
+                "تسجيل",
+                fontSize = 13.sp,
+                color = InkBlack.copy(alpha = 0.6f),
+                modifier = Modifier.clickable { persist(); onOpenRecording() }.padding(6.dp),
             )
             Text(
                 if (busy) "..." else "تحويل لكتابة",

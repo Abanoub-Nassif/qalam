@@ -23,6 +23,7 @@ fun InkwellApp() {
     val recognizer = remember { MlKitHandwritingRecognizer() }
     var notes by remember { mutableStateOf(store.loadAll()) }
     var openId by remember { mutableStateOf<String?>(null) }
+    var recordingFor by remember { mutableStateOf<String?>(null) }
 
     Box(Modifier.fillMaxSize().background(Paper)) {
         val open = notes.firstOrNull { it.id == openId }
@@ -45,6 +46,8 @@ fun InkwellApp() {
                     notes = store.loadAll()
                 },
             )
+        } else if (recordingFor == open.id) {
+            RecordScreen(note = open, onBack = { recordingFor = null })
         } else {
             NoteScreen(
                 note = open,
@@ -54,6 +57,7 @@ fun InkwellApp() {
                     notes = store.loadAll()
                 },
                 onBack = { openId = null },
+                onOpenRecording = { recordingFor = open.id },
             )
         }
     }

@@ -3,6 +3,7 @@
 
     <!-- ML Kit downloads the handwriting model once. The app works offline after that. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="true" />
 
