@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.hypot
 
@@ -43,6 +44,7 @@ fun InkCanvas(
     val currentColor by rememberUpdatedState(color)
     val currentWidth by rememberUpdatedState(baseWidth)
     val currentDone by rememberUpdatedState(onStrokeDone)
+    val stylusDown = remember { mutableStateOf(false) }
 
     Canvas(
         modifier = modifier
@@ -51,6 +53,13 @@ fun InkCanvas(
                 awaitPointerEventScope {
                     while (true) {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val downIsStylus = down.type == PointerType.Stylus
+                        // Palm rejection: while the pen is down, a finger or palm contact is not ink.
+                        if (!downIsStylus && stylusDown.value) {
+                            down.consume()
+                            continue
+                        }
+                        if (downIsStylus) stylusDown.value = true
                         down.consume()
                         val strokeTool = currentTool
                         val stroke = InkStroke(strokeTool, currentColor)
@@ -89,6 +98,7 @@ fun InkCanvas(
                         }
 
                         live.value = null
+                        if (downIsStylus) stylusDown.value = false
                         if (stroke.points.size > 1) currentDone(stroke)
                         version++
                     }

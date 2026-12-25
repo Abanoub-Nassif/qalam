@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +61,8 @@ fun NoteScreen(
     var color by remember { mutableStateOf(PEN_COLORS[0]) }
     var width by remember { mutableStateOf(PEN_WIDTHS[1]) }
     var message by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf(false) }
+    var draftTitle by remember(note.id) { mutableStateOf(note.title) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -86,7 +89,10 @@ fun NoteScreen(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = InkBlack,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { draftTitle = note.title; renaming = true }
+                    .padding(horizontal = 12.dp),
             )
             Text(
                 if (busy) "..." else "تحويل لكتابة",
@@ -154,6 +160,29 @@ fun NoteScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+
+    if (renaming) {
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = draftTitle.trim()
+                    note.title = if (clean.isEmpty()) "ملاحظة" else clean
+                    renaming = false
+                    persist()
+                }) { Text("حفظ") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("إلغاء") } },
+            title = { Text("اسم الملاحظة") },
+            text = {
+                OutlinedTextField(
+                    value = draftTitle,
+                    onValueChange = { draftTitle = it },
+                    singleLine = true,
+                )
+            },
+        )
     }
 
     val text = message
