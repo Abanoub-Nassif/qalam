@@ -1,64 +1,132 @@
 package com.inkwell.notes.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.inkwell.notes.data.Note
-import com.inkwell.notes.data.NoteStore
-import com.inkwell.notes.ocr.MlKitHandwritingRecognizer
-import java.io.File
-import java.util.UUID
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private data class NavItem(val label: String, val screen: Screen)
+
+private val NAV = listOf(
+    NavItem("ملاحظات", Screen.Home),
+    NavItem("الجدول", Screen.Schedule),
+    NavItem("قراءة", Screen.Reading),
+    NavItem("قوالب", Screen.Templates),
+    NavItem("إعدادات", Screen.SettingsScreen),
+)
 
 @Composable
 fun InkwellApp() {
     val context = LocalContext.current
-    val store = remember { NoteStore(File(context.filesDir, "notes")) }
-    val recognizer = remember { MlKitHandwritingRecognizer() }
-    var notes by remember { mutableStateOf(store.loadAll()) }
-    var openId by remember { mutableStateOf<String?>(null) }
-    var recordingFor by remember { mutableStateOf<String?>(null) }
+    val state = remember { AppState(context) }
 
-    Box(Modifier.fillMaxSize().background(Paper)) {
-        val open = notes.firstOrNull { it.id == openId }
-        if (open == null) {
-            HomeScreen(
-                notes = notes,
-                onOpen = { openId = it.id },
-                onNew = {
-                    val note = Note(
-                        id = UUID.randomUUID().toString(),
-                        title = "ملاحظة " + formatDate(System.currentTimeMillis()).substringBefore(" ·"),
-                        updatedAt = System.currentTimeMillis(),
-                    )
-                    store.save(note)
-                    notes = store.loadAll()
-                    openId = note.id
-                },
-                onDelete = { note ->
-                    store.delete(note)
-                    notes = store.loadAll()
-                },
-            )
-        } else if (recordingFor == open.id) {
-            RecordScreen(note = open, onBack = { recordingFor = null })
+    BackHandler(enabled = state.screen != Screen.Home) {
+        state.screen = Screen.Home
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Paper)) {
+        val wide = maxWidth >= 620.dp
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                NavRail(state)
+                Box(Modifier.weight(1f).fillMaxHeight()) { Content(state) }
+            }
         } else {
-            NoteScreen(
-                note = open,
-                recognizer = recognizer,
-                onChange = { saved ->
-                    store.save(saved)
-                    notes = store.loadAll()
-                },
-                onBack = { openId = null },
-                onOpenRecording = { recordingFor = open.id },
-            )
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) { Content(state) }
+                BottomBar(state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Content(state: AppState) {
+    when (val screen = state.screen) {
+        Screen.Home -> HomeScreen(state)
+        is Screen.Editor -> {
+            val note = state.note(screen.noteId)
+            if (note == null) HomeScreen(state) else EditorScreen(state, note)
+        }
+        is Screen.Recorder -> {
+            val note = state.note(screen.noteId)
+            if (note == null) HomeScreen(state) else RecordScreen(state, note)
+        }
+        is Screen.MinutesView -> {
+            val note = state.note(screen.noteId)
+            if (note == null) HomeScreen(state) else MinutesScreen(state, note)
+        }
+        is Screen.Assistant -> {
+            val note = state.note(screen.noteId)
+            if (note == null) HomeScreen(state) else AssistantScreen(state, note)
+        }
+        Screen.Schedule -> ScheduleScreen(state)
+        Screen.Reading -> ReadingScreen(state)
+        Screen.Templates -> TemplatesScreen(state)
+        Screen.SettingsScreen -> SettingsScreen(state)
+    }
+}
+
+@Composable
+private fun NavRail(state: AppState) {
+    Column(
+        Modifier.width(96.dp).fillMaxHeight().background(PaperCard).padding(vertical = 24.dp, horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Inkwell", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = InkBlack,
+            modifier = Modifier.padding(bottom = 12.dp))
+        for (item in NAV) {
+            val selected = state.screen::class == item.screen::class
+            Box(
+                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) InkBlack.copy(alpha = 0.08f) else Color.Transparent)
+                    .clickable { state.screen = item.screen },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(item.label, fontSize = 12.sp, color = InkBlack.copy(alpha = if (selected) 0.9f else 0.55f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(state: AppState) {
+    Row(
+        Modifier.fillMaxWidth().height(62.dp).background(PaperCard).padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (item in NAV) {
+            val selected = state.screen::class == item.screen::class
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clickable { state.screen = item.screen },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(item.label, fontSize = 11.sp, color = InkBlack.copy(alpha = if (selected) 0.95f else 0.45f))
+            }
         }
     }
 }

@@ -6,37 +6,68 @@ import com.inkwell.notes.ink.InkStroke
 import com.inkwell.notes.ink.InkTool
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
+
+enum class PaperStyle { RULED, GRID, DOTTED, BLANK }
+
+enum class NoteMarker { NONE, HEADING, TASK, STAR }
+
+/** One page of a note. A note can hold several. */
+class NotePage(
+    val id: String = UUID.randomUUID().toString(),
+    val strokes: MutableList<InkStroke> = mutableListOf(),
+)
 
 data class Note(
     val id: String,
     var title: String,
     var updatedAt: Long,
-    val strokes: MutableList<InkStroke> = mutableListOf(),
-)
+    var folder: String = "",
+    var paper: PaperStyle = PaperStyle.RULED,
+    var marker: NoteMarker = NoteMarker.NONE,
+    var minutes: Minutes? = null,
+    var transcript: String? = null,
+    val pages: MutableList<NotePage> = mutableListOf(NotePage()),
+) {
+    val pageCount: Int get() = pages.size
+    fun strokeCount(): Int = pages.sumOf { it.strokes.size }
+}
 
 object NoteCodec {
 
     fun toJson(note: Note): String {
         val root = JSONObject()
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("id", note.id)
         root.put("title", note.title)
         root.put("updatedAt", note.updatedAt)
-        val arr = JSONArray()
-        for (stroke in note.strokes) {
-            val s = JSONObject()
-            s.put("tool", stroke.tool.name)
-            s.put("color", stroke.color.toArgb())
-            val pts = JSONArray()
-            for (p in stroke.points) {
-                pts.put(p.x.toDouble())
-                pts.put(p.y.toDouble())
-                pts.put(p.w.toDouble())
+        root.put("folder", note.folder)
+        root.put("paper", note.paper.name)
+        root.put("marker", note.marker.name)
+        note.transcript?.let { root.put("transcript", it) }
+        note.minutes?.let { root.put("minutes", MinutesCodec.toJson(it)) }
+        val pagesArr = JSONArray()
+        for (page in note.pages) {
+            val p = JSONObject()
+            p.put("id", page.id)
+            val strokesArr = JSONArray()
+            for (stroke in page.strokes) {
+                val s = JSONObject()
+                s.put("tool", stroke.tool.name)
+                s.put("color", stroke.color.toArgb())
+                val pts = JSONArray()
+                for (pt in stroke.points) {
+                    pts.put(pt.x.toDouble())
+                    pts.put(pt.y.toDouble())
+                    pts.put(pt.w.toDouble())
+                }
+                s.put("pts", pts)
+                strokesArr.put(s)
             }
-            s.put("pts", pts)
-            arr.put(s)
+            p.put("strokes", strokesArr)
+            pagesArr.put(p)
         }
-        root.put("strokes", arr)
+        root.put("pages", pagesArr)
         return root.toString()
     }
 
@@ -46,8 +77,30 @@ object NoteCodec {
             id = root.getString("id"),
             title = root.optString("title", "ملاحظة"),
             updatedAt = root.optLong("updatedAt", 0L),
+            folder = root.optString("folder", ""),
+            paper = runCatching { PaperStyle.valueOf(root.optString("paper", "RULED")) }.getOrDefault(PaperStyle.RULED),
+            marker = runCatching { NoteMarker.valueOf(root.optString("marker", "NONE")) }.getOrDefault(NoteMarker.NONE),
+            transcript = if (root.has("transcript")) root.getString("transcript") else null,
+            minutes = if (root.has("minutes")) MinutesCodec.fromJson(root.getJSONObject("minutes")) else null,
         )
-        val arr = root.optJSONArray("strokes") ?: JSONArray()
+        note.pages.clear()
+        // version 2+: pages; version 1: a flat "strokes" array, which becomes page one.
+        val pagesArr = root.optJSONArray("pages")
+        if (pagesArr != null) {
+            for (i in 0 until pagesArr.length()) {
+                val p = pagesArr.getJSONObject(i)
+                note.pages.add(NotePage(p.optString("id", UUID.randomUUID().toString()), readStrokes(p.optJSONArray("strokes"))))
+            }
+        } else {
+            note.pages.add(NotePage(strokes = readStrokes(root.optJSONArray("strokes"))))
+        }
+        if (note.pages.isEmpty()) note.pages.add(NotePage())
+        note
+    }.getOrNull()
+
+    private fun readStrokes(arr: JSONArray?): MutableList<InkStroke> {
+        val out = mutableListOf<InkStroke>()
+        if (arr == null) return out
         for (i in 0 until arr.length()) {
             val s = arr.getJSONObject(i)
             val tool = runCatching { InkTool.valueOf(s.getString("tool")) }.getOrDefault(InkTool.PEN)
@@ -58,8 +111,8 @@ object NoteCodec {
                 stroke.add(pts.getDouble(j).toFloat(), pts.getDouble(j + 1).toFloat(), pts.getDouble(j + 2).toFloat())
                 j += 3
             }
-            note.strokes.add(stroke)
+            out.add(stroke)
         }
-        note
-    }.getOrNull()
+        return out
+    }
 }

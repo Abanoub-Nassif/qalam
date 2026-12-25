@@ -2,6 +2,7 @@ package com.inkwell.notes.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -25,9 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,16 +43,16 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.inkwell.notes.data.Note
 import com.inkwell.notes.data.Recording
-import com.inkwell.notes.data.RecordingStore
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
-fun RecordScreen(note: Note, onBack: () -> Unit) {
+fun RecordScreen(state: AppState, note: Note) {
     val context = LocalContext.current
-    val store = remember { RecordingStore(File(context.filesDir, "recordings")) }
-    val items = remember(note.id) { mutableStateListOf<Recording>().also { it.addAll(store.forNote(note.id)) } }
+    val scope = rememberCoroutineScope()
+    val dir = remember { File(context.filesDir, "recordings").apply { mkdirs() } }
 
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var startedAt by remember { mutableStateOf(0L) }
@@ -57,9 +60,14 @@ fun RecordScreen(note: Note, onBack: () -> Unit) {
     var level by remember { mutableStateOf(0f) }
     var currentId by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf<String?>(null) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    val items = state.recordingsFor(note.id)
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) message = "التسجيل محتاج إذن المايك"
+        if (!granted) message = "التسجيل محتاج إذن المايك."
     }
 
     fun stop() {
@@ -68,12 +76,14 @@ fun RecordScreen(note: Note, onBack: () -> Unit) {
         runCatching { rec.stop() }
         runCatching { rec.release() }
         val id = currentId ?: return
-        val file = store.newFile(id)
-        val duration = if (startedAt > 0) System.currentTimeMillis() - startedAt else 0L
-        val recording = Recording(id = id, noteId = note.id, path = file.absolutePath,
-            createdAt = startedAt, durationMs = duration)
-        store.save(recording)
-        items.add(0, recording)
+        val recording = Recording(
+            id = id,
+            noteId = note.id,
+            path = File(dir, "$id.m4a").absolutePath,
+            createdAt = startedAt,
+            durationMs = if (startedAt > 0) System.currentTimeMillis() - startedAt else 0L,
+        )
+        state.saveRecording(recording)
         currentId = null
         startedAt = 0L
         elapsed = 0L
@@ -81,13 +91,11 @@ fun RecordScreen(note: Note, onBack: () -> Unit) {
     }
 
     fun start() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
         val id = UUID.randomUUID().toString()
-        val file = store.newFile(id)
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
         try {
             rec.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -95,7 +103,7 @@ fun RecordScreen(note: Note, onBack: () -> Unit) {
             rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             rec.setAudioSamplingRate(44100)
             rec.setAudioEncodingBitRate(96000)
-            rec.setOutputFile(file.absolutePath)
+            rec.setOutputFile(File(dir, "$id.m4a").absolutePath)
             rec.prepare()
             rec.start()
             recorder = rec
@@ -104,13 +112,51 @@ fun RecordScreen(note: Note, onBack: () -> Unit) {
             elapsed = 0L
         } catch (t: Throwable) {
             runCatching { rec.release() }
-            message = t.message ?: "مش قادر أبدأ التسجيل"
+            message = t.message ?: "مش قادر أبدأ التسجيل."
+        }
+    }
+
+    fun play(recording: Recording) {
+        if (playing == recording.id) {
+            runCatching { player?.stop() }
+            runCatching { player?.release() }
+            player = null
+            playing = null
+            return
+        }
+        runCatching { player?.release() }
+        val mp = MediaPlayer()
+        runCatching {
+            mp.setDataSource(recording.path)
+            mp.prepare()
+            mp.start()
+            player = mp
+            playing = recording.id
+            mp.setOnCompletionListener {
+                playing = null
+            }
+        }.onFailure { message = "مش قادر أشغّل التسجيل." }
+    }
+
+    fun transcribe(recording: Recording) {
+        busy = true
+        scope.launch {
+            runCatching { state.gemini.transcribe(File(recording.path)) }
+                .onSuccess {
+                    recording.transcript = it
+                    state.updateRecording(recording)
+                    note.transcript = it
+                    state.saveNote(note)
+                    message = "التفريغ جاهز."
+                }
+                .onFailure { message = it.message ?: "فشل التفريغ." }
+            busy = false
         }
     }
 
     LaunchedEffect(recorder) {
         while (recorder != null) {
-            delay(100)
+            delay(120)
             elapsed = System.currentTimeMillis() - startedAt
             level = runCatching { (recorder?.maxAmplitude ?: 0) / 32767f }.getOrDefault(0f)
         }
@@ -120,79 +166,69 @@ fun RecordScreen(note: Note, onBack: () -> Unit) {
         onDispose {
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
+            runCatching { player?.release() }
         }
     }
 
     Column(Modifier.fillMaxSize().background(Paper)) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 22.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("رجوع", fontSize = 14.sp, color = InkBlack.copy(alpha = 0.6f),
-                modifier = Modifier.clickable { if (recorder != null) stop(); onBack() }.padding(6.dp))
-            Text(note.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = InkBlack,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+            Text("رجوع", fontSize = 13.sp, color = InkBlack.copy(alpha = 0.6f),
+                modifier = Modifier.clickable { if (recorder != null) stop(); state.screen = Screen.Editor(note.id) }.padding(6.dp))
+            Text(note.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkBlack,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+            Text(if (busy) "..." else "تفريغ", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f),
+                modifier = Modifier.clickable(enabled = !busy && items.isNotEmpty()) { items.firstOrNull()?.let { transcribe(it) } }.padding(6.dp))
         }
 
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(formatClock(elapsed), fontSize = 46.sp, fontWeight = FontWeight.Light, color = InkBlack)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(formatClock(elapsed), fontSize = 42.sp, fontWeight = FontWeight.Light, color = InkBlack)
             Box(
-                Modifier.fillMaxWidth().height(10.dp).padding(top = 6.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(InkBlack.copy(alpha = 0.08f)),
+                Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(InkBlack.copy(alpha = 0.08f)),
             ) {
-                Box(
-                    Modifier.fillMaxWidth(level.coerceIn(0.02f, 1f)).height(10.dp)
-                        .clip(RoundedCornerShape(5.dp)).background(InkBlack.copy(alpha = 0.55f)),
-                )
+                Box(Modifier.fillMaxWidth(level.coerceIn(0.02f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp)).background(InkBlack.copy(alpha = 0.5f)))
             }
             Box(
-                Modifier.padding(top = 22.dp).size(76.dp)
-                    .clip(RoundedCornerShape(38.dp))
+                Modifier.padding(top = 16.dp).size(68.dp).clip(RoundedCornerShape(34.dp))
                     .background(if (recorder == null) InkBlack else Color(0xFFB3261E))
                     .clickable { if (recorder == null) start() else stop() },
                 contentAlignment = Alignment.Center,
-            ) {
-                Text(if (recorder == null) "ابدأ" else "وقف", color = PaperCard, fontSize = 15.sp)
-            }
-            Text(
-                "الصوت بيتسجل على الجهاز، مش بيطلع ولا بيتبعت.",
-                fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f),
-                modifier = Modifier.padding(top = 12.dp),
-            )
+            ) { Text(if (recorder == null) "ابدأ" else "وقف", color = PaperCard, fontSize = 14.sp) }
         }
 
-        Text("التسجيلات", fontSize = 13.sp, color = InkBlack.copy(alpha = 0.6f),
-            modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
-
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (r in items) {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PaperCard)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(formatClock(r.durationMs), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = InkBlack)
-                        Text(formatDate(r.createdAt), fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f))
-                        if (r.transcript != null) {
-                            Text(r.transcript ?: "", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.7f))
-                        }
-                    }
-                    Text(
-                        if (r.transcript == null) "تفريغ" else "تم",
-                        fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f),
-                        modifier = Modifier.clickable {
-                            message = "التفريغ لسه مش موصول: محتاج مفتاح خدمة التفريغ على الجهاز. التسجيل نفسه محفوظ."
-                        }.padding(8.dp),
-                    )
-                    Text("حذف", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f),
-                        modifier = Modifier.clickable { store.delete(r); items.remove(r) }.padding(8.dp))
+        if (!note.transcript.isNullOrBlank()) {
+            CardBox(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Column {
+                    Text("التفريغ", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f))
+                    Text(note.transcript.orEmpty().take(600), fontSize = 12.sp, color = InkBlack)
+                    Text("افتح المحضر", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.6f),
+                        modifier = Modifier.clickable { state.screen = Screen.MinutesView(note.id) }.padding(top = 6.dp))
                 }
             }
+        }
+
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item { SectionTitle("التسجيلات") }
+            items(items, key = { it.id }) { r ->
+                CardBox(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(formatClock(r.durationMs), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkBlack)
+                            Text(formatDate(r.createdAt), fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f))
+                            if (r.transcript != null) Text("متفّرغ", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.5f))
+                        }
+                        TextLink(if (playing == r.id) "إيقاف" else "تشغيل") { play(r) }
+                        TextLink("تفريغ") { transcribe(r) }
+                        TextLink("حذف") { state.deleteRecording(r) }
+                    }
+                }
+            }
+            item { VSpace(24.dp) }
         }
     }
 
@@ -209,7 +245,5 @@ fun RecordScreen(note: Note, onBack: () -> Unit) {
 
 private fun formatClock(ms: Long): String {
     val total = (ms / 1000).toInt()
-    val m = total / 60
-    val s = total % 60
-    return "%02d:%02d".format(m, s)
+    return "%02d:%02d".format(total / 60, total % 60)
 }

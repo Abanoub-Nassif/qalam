@@ -1,0 +1,154 @@
+package com.inkwell.notes.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.io.InputStreamReader
+import java.util.zip.ZipInputStream
+
+@Composable
+fun ReadingScreen(state: AppState) {
+    val context = LocalContext.current
+    var title by remember { mutableStateOf("") }
+    var pages by remember { mutableStateOf(0) }
+    var index by remember { mutableStateOf(0) }
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var text by remember { mutableStateOf<String?>(null) }
+    var pdfUri by remember { mutableStateOf<Uri?>(null) }
+    val fontSp = state.settings.readingFontSp
+
+    fun renderPage(uri: Uri, page: Int) {
+        runCatching {
+            val fd: ParcelFileDescriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return
+            val renderer = PdfRenderer(fd)
+            pages = renderer.pageCount
+            val safe = page.coerceIn(0, renderer.pageCount - 1)
+            val p = renderer.openPage(safe)
+            val bmp = Bitmap.createBitmap(p.width * 2, p.height * 2, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(android.graphics.Color.WHITE)
+            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            p.close()
+            renderer.close()
+            fd.close()
+            index = safe
+            bitmap = bmp
+        }
+    }
+
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            pdfUri = uri
+            title = uri.lastPathSegment.orEmpty().substringAfterLast('/')
+            text = null
+            renderPage(uri, 0)
+        }
+    }
+    val epubPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            title = uri.lastPathSegment.orEmpty().substringAfterLast('/')
+            bitmap = null
+            pages = 0
+            text = runCatching { readEpubText(context, uri) }.getOrElse { "مش قادر أقرا الملف: ${it.message}" }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Paper)) {
+        ScreenHeader(
+            title = "قراءة",
+            subtitle = title.ifBlank { "افتح PDF أو ePub" },
+            actions = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PillButton("PDF") { pdfPicker.launch("application/pdf") }
+                    PillButton("ePub") { epubPicker.launch("application/epub+zip") }
+                }
+            },
+        )
+
+        val bmp = bitmap
+        val body = text
+        if (bmp != null) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Image(bitmap = bmp.asImageBitmap(), contentDescription = "صفحة", modifier = Modifier.fillMaxWidth())
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextLink("السابق", {
+                        val u = pdfUri
+                        if (u != null && index > 0) renderPage(u, index - 1)
+                    }, index > 0)
+                    Text("${index + 1} / $pages", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f))
+                    TextLink("التالي", {
+                        val u = pdfUri
+                        if (u != null && index < pages - 1) renderPage(u, index + 1)
+                    }, index < pages - 1)
+                }
+            }
+        } else if (body != null) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+                Text(body, fontSize = fontSp.sp, color = InkBlack, lineHeight = (fontSp + 8).sp)
+            }
+        } else {
+            EmptyState("افتح ملف PDF أو ePub من فوق. حجم الخط من الإعدادات ($fontSp).")
+        }
+    }
+}
+
+/** ePub without a library: unzip the first chapter file and strip the markup. */
+private fun readEpubText(context: Context, uri: Uri): String {
+    val input = context.contentResolver.openInputStream(uri) ?: return "مش قادر أفتح الملف"
+    ZipInputStream(input).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null) {
+            val name = entry.name.lowercase()
+            if (name.endsWith(".xhtml") || name.endsWith(".html") || name.endsWith(".htm")) {
+                val raw = InputStreamReader(zip, Charsets.UTF_8).readText()
+                val withoutTags = raw
+                    .replace(Regex("(?s)<script.*?</script>"), " ")
+                    .replace(Regex("(?s)<style.*?</style>"), " ")
+                    .replace(Regex("<[^>]+>"), " ")
+                    .replace("&nbsp;", " ")
+                    .replace("&amp;", "&")
+                    .replace("&quot;", "\"")
+                    .replace("&#39;", "'")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (withoutTags.length > 200) return withoutTags
+            }
+            entry = zip.nextEntry
+        }
+    }
+    return "الملف ده مش ePub مفهوم أو فاضي."
+}

@@ -1,0 +1,115 @@
+package com.inkwell.notes.ui
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.inkwell.notes.ai.GeminiClient
+import com.inkwell.notes.data.Note
+import com.inkwell.notes.data.NoteStore
+import com.inkwell.notes.data.Recording
+import com.inkwell.notes.data.RecordingStore
+import com.inkwell.notes.data.Settings
+import com.inkwell.notes.data.TaskItem
+import com.inkwell.notes.data.TaskStore
+import java.io.File
+
+sealed class Screen {
+    data object Home : Screen()
+    data class Editor(val noteId: String) : Screen()
+    data class Recorder(val noteId: String) : Screen()
+    data class MinutesView(val noteId: String) : Screen()
+    data class Assistant(val noteId: String) : Screen()
+    data object Schedule : Screen()
+    data object Reading : Screen()
+    data object Templates : Screen()
+    data object SettingsScreen : Screen()
+}
+
+/** One place for the stores and the lists the screens share. */
+class AppState(context: Context) {
+
+    val settings = Settings(context)
+    val gemini = GeminiClient(settings)
+
+    private val noteStore = NoteStore(File(context.filesDir, "notes"))
+    private val recordingStore = RecordingStore(File(context.filesDir, "recordings"))
+    private val taskStore = TaskStore(File(context.filesDir, "tasks"))
+
+    val notes = mutableStateListOf<Note>()
+    val tasks = mutableStateListOf<TaskItem>()
+    val recordings = mutableStateListOf<Recording>()
+
+    var screen by mutableStateOf<Screen>(Screen.Home)
+    var query by mutableStateOf("")
+    var folder by mutableStateOf("")
+
+    init {
+        reload()
+    }
+
+    fun reload() {
+        notes.clear()
+        notes.addAll(noteStore.loadAll())
+        tasks.clear()
+        tasks.addAll(taskStore.all())
+        recordings.clear()
+        recordings.addAll(recordingStore.all())
+    }
+
+    fun note(id: String): Note? = notes.firstOrNull { it.id == id }
+
+    fun saveNote(note: Note) {
+        note.updatedAt = System.currentTimeMillis()
+        noteStore.save(note)
+        val index = notes.indexOfFirst { it.id == note.id }
+        if (index >= 0) notes[index] = note else notes.add(0, note)
+        notes.sortByDescending { it.updatedAt }
+    }
+
+    fun newNote(title: String = ""): Note {
+        val note = Note(
+            id = java.util.UUID.randomUUID().toString(),
+            title = title.ifBlank { "ملاحظة " + formatDate(System.currentTimeMillis()).substringBefore(" ·") },
+            updatedAt = System.currentTimeMillis(),
+            folder = folder,
+        )
+        saveNote(note)
+        return note
+    }
+
+    fun deleteNote(note: Note) {
+        noteStore.delete(note)
+        notes.removeAll { it.id == note.id }
+        recordings.filter { it.noteId == note.id }.forEach { recordingStore.delete(it) }
+        recordings.removeAll { it.noteId == note.id }
+    }
+
+    fun folders(): List<String> = notes.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
+
+    fun saveRecording(recording: Recording) {
+        recordingStore.save(recording)
+        recordings.removeAll { it.id == recording.id }
+        recordings.add(0, recording)
+    }
+
+    fun updateRecording(recording: Recording) = saveRecording(recording)
+
+    fun deleteRecording(recording: Recording) {
+        recordingStore.delete(recording)
+        recordings.removeAll { it.id == recording.id }
+    }
+
+    fun recordingsFor(noteId: String): List<Recording> = recordings.filter { it.noteId == noteId }
+
+    fun upsertTask(task: TaskItem) {
+        tasks.clear()
+        tasks.addAll(taskStore.upsert(task))
+    }
+
+    fun deleteTask(id: String) {
+        tasks.clear()
+        tasks.addAll(taskStore.delete(id))
+    }
+}
