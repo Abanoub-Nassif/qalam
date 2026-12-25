@@ -4,10 +4,11 @@ import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.vision.digitalink.DigitalInkRecognition
+import com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel
+import com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier
 import com.google.mlkit.vision.digitalink.DigitalInkRecognizer
 import com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions
 import com.google.mlkit.vision.digitalink.Ink
-import com.google.mlkit.vision.digitalink.InkModel
 import com.inkwell.notes.ink.InkStroke
 import com.inkwell.notes.ink.InkTool
 import kotlin.coroutines.resume
@@ -21,7 +22,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class MlKitHandwritingRecognizer : HandwritingRecognizer {
 
     private var client: DigitalInkRecognizer? = null
-    private var readyModel: InkModel? = null
+    private var readyModel: DigitalInkRecognitionModel? = null
 
     override suspend fun recognize(strokes: List<InkStroke>): RecognitionResult {
         val ink = buildInk(strokes) ?: return RecognitionResult.Empty
@@ -62,7 +63,9 @@ class MlKitHandwritingRecognizer : HandwritingRecognizer {
         var lastError: Throwable? = null
         for (tag in CANDIDATE_TAGS) {
             try {
-                val model = InkModel.builder().setLanguageTag(tag).build()
+                val identifier = DigitalInkRecognitionModelIdentifier.fromLanguageTag(tag)
+                    ?: throw IllegalArgumentException("no handwriting model for $tag")
+                val model = DigitalInkRecognitionModel.builder(identifier).build()
                 val manager = RemoteModelManager.getInstance()
                 val downloaded = manager.isModelDownloaded(model).awaitTask()
                 if (!downloaded) {
@@ -89,8 +92,8 @@ class MlKitHandwritingRecognizer : HandwritingRecognizer {
     companion object {
         /**
          * Arabic handwriting model tags, tried in order. The exact tag is the one part of this
-         * integration that is easy to get wrong, so the first one that downloads wins and the
-         * rest are ignored. Confirm on a real device and drop the extras afterwards.
+         * integration that is easy to get wrong, so the first one that resolves wins. Confirm on a
+         * real device and drop the extras afterwards.
          */
         val CANDIDATE_TAGS = listOf("ar-Arab", "ar", "ar-EG")
     }
