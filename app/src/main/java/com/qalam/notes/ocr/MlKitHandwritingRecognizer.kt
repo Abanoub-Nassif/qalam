@@ -59,18 +59,26 @@ class MlKitHandwritingRecognizer : HandwritingRecognizer {
 
     private suspend fun ensureReady(): DigitalInkRecognizer? {
         client?.let { if (readyModel != null) return it }
-        val model = InkModel.builder().setLanguageTag(LANGUAGE_TAG).build()
-        val manager = RemoteModelManager.getInstance()
-        val downloaded = manager.isModelDownloaded(model).awaitTask()
-        if (!downloaded) {
-            manager.download(model, DownloadConditions.Builder().build()).awaitTask()
+        var lastError: Throwable? = null
+        for (tag in CANDIDATE_TAGS) {
+            try {
+                val model = InkModel.builder().setLanguageTag(tag).build()
+                val manager = RemoteModelManager.getInstance()
+                val downloaded = manager.isModelDownloaded(model).awaitTask()
+                if (!downloaded) {
+                    manager.download(model, DownloadConditions.Builder().build()).awaitTask()
+                }
+                val created = DigitalInkRecognition.getClient(
+                    DigitalInkRecognizerOptions.builder(model).build()
+                )
+                client = created
+                readyModel = model
+                return created
+            } catch (t: Throwable) {
+                lastError = t
+            }
         }
-        val created = DigitalInkRecognition.getClient(
-            DigitalInkRecognizerOptions.builder(model).build()
-        )
-        client = created
-        readyModel = model
-        return created
+        throw lastError ?: IllegalStateException("مفيش موديل عربي متاح")
     }
 
     private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
@@ -80,9 +88,10 @@ class MlKitHandwritingRecognizer : HandwritingRecognizer {
 
     companion object {
         /**
-         * Arabic handwriting model tag. Verify against the current ML Kit model list before
-         * relying on it: the tag is the one part of this integration that is easy to get wrong.
+         * Arabic handwriting model tags, tried in order. The exact tag is the one part of this
+         * integration that is easy to get wrong, so the first one that downloads wins and the
+         * rest are ignored. Confirm on a real device and drop the extras afterwards.
          */
-        const val LANGUAGE_TAG = "ar-Arab"
+        val CANDIDATE_TAGS = listOf("ar-Arab", "ar", "ar-EG")
     }
 }
