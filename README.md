@@ -14,6 +14,9 @@ The name is a placeholder. Rename the repo and the app whenever you like.
   undo / redo / clear, and paper rules.
 - **Light-touch writing.** Pressure is used when the screen reports it; when it does not (most
   phones report a constant value) the width comes from stroke speed, smoothed so it never beads.
+- **Palm rejection**: while a stylus is down, finger and palm contacts are ignored.
+- **Recording** per note: a big timer, a live level meter, files saved on the device, with a
+  transcript button that is not wired to a service yet.
 - **Handwriting to text** behind a button, using Google ML Kit digital ink. See the warning below.
 
 ## Decisions on record
@@ -71,8 +74,8 @@ The fix, and the reason the ribbon exists, is documented in `InkStroke`.
 
 ## Next
 
-1. Verify the ML Kit Arabic model tag on a real device (`MlKitHandwritingRecognizer.LANGUAGE_TAG`).
-2. Note titles and search.
+1. Verify the ML Kit Arabic model tag on a real device (`MlKitHandwritingRecognizer.CANDIDATE_TAGS`).
+2. Wire the transcript to a transcription service, then minutes and summaries.
 3. Palm rejection while a stylus is in use.
 4. Recording with a live waveform, then transcript and minutes.
 5. Low-latency front-buffered ink (`androidx.graphics.lowlatency`) on Android 10+.
