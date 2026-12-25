@@ -1,4 +1,4 @@
-package com.qalam.notes.ink
+package com.inkwell.notes.ink
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect

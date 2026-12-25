@@ -1,4 +1,4 @@
-package com.qalam.notes.ui
+package com.inkwell.notes.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -10,14 +10,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.qalam.notes.data.Note
-import com.qalam.notes.data.NoteStore
-import com.qalam.notes.ocr.MlKitHandwritingRecognizer
+import com.inkwell.notes.data.Note
+import com.inkwell.notes.data.NoteStore
+import com.inkwell.notes.ocr.MlKitHandwritingRecognizer
 import java.io.File
 import java.util.UUID
 
 @Composable
-fun QalamApp() {
+fun InkwellApp() {
     val context = LocalContext.current
     val store = remember { NoteStore(File(context.filesDir, "notes")) }
     val recognizer = remember { MlKitHandwritingRecognizer() }

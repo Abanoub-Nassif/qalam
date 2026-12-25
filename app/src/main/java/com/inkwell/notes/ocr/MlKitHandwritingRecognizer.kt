@@ -1,4 +1,4 @@
-package com.qalam.notes.ocr
+package com.inkwell.notes.ocr
 
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
@@ -8,8 +8,8 @@ import com.google.mlkit.vision.digitalink.DigitalInkRecognizer
 import com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions
 import com.google.mlkit.vision.digitalink.Ink
 import com.google.mlkit.vision.digitalink.InkModel
-import com.qalam.notes.ink.InkStroke
-import com.qalam.notes.ink.InkTool
+import com.inkwell.notes.ink.InkStroke
+import com.inkwell.notes.ink.InkTool
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine

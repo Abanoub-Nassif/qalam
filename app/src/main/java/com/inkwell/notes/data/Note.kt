@@ -1,9 +1,9 @@
-package com.qalam.notes.data
+package com.inkwell.notes.data
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import com.qalam.notes.ink.InkStroke
-import com.qalam.notes.ink.InkTool
+import com.inkwell.notes.ink.InkStroke
+import com.inkwell.notes.ink.InkTool
 import org.json.JSONArray
 import org.json.JSONObject
 

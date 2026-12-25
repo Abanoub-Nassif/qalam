@@ -1,6 +1,6 @@
-package com.qalam.notes.ocr
+package com.inkwell.notes.ocr
 
-import com.qalam.notes.ink.InkStroke
+import com.inkwell.notes.ink.InkStroke
 
 /**
  * Handwriting to text.

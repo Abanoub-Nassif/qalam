@@ -1,4 +1,4 @@
-package com.qalam.notes.data
+package com.inkwell.notes.data
 
 import java.io.File
 

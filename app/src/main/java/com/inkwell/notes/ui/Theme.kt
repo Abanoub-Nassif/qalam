@@ -1,4 +1,4 @@
-package com.qalam.notes.ui
+package com.inkwell.notes.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -16,7 +16,7 @@ val InkLine = Color(0xFFD8D3C6)
 val Accent = Color(0xFF8C6B4F)
 
 @Composable
-fun QalamTheme(content: @Composable () -> Unit) {
+fun InkwellTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = InkBlack,

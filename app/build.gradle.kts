@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.qalam.notes"
+    namespace = "com.inkwell.notes"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.qalam.notes"
+        applicationId = "com.inkwell.notes"
         minSdk = 24
         targetSdk = 34
         versionCode = 1

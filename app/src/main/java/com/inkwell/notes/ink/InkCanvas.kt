@@ -1,4 +1,4 @@
-package com.qalam.notes.ink
+package com.inkwell.notes.ink
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitFirstDown

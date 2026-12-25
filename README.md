@@ -1,4 +1,4 @@
-# قلم · Qalam
+# Inkwell
 
 A handwritten notebook for Android: open it, write with a finger or a stylus, and the ink stays
 sharp and continuous. It is a from-scratch app in the spirit of the iFLYTEK AINOTE 2 e-ink tablet:
@@ -50,7 +50,7 @@ Requires JDK 17.
 ## Layout
 
 ```
-app/src/main/java/com/qalam/notes/
+app/src/main/java/com/inkwell/notes/
   ink/      InkStroke (samples + ribbon outline), InkCanvas (input + painting), width model
   data/     Note, NoteCodec (JSON), NoteStore (files)
   ocr/      HandwritingRecognizer interface + the ML Kit implementation

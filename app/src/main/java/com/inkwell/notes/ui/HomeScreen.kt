@@ -1,4 +1,4 @@
-package com.qalam.notes.ui
+package com.inkwell.notes.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qalam.notes.data.Note
+import com.inkwell.notes.data.Note
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,7 +37,7 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize().background(Paper)) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 34.dp, bottom = 12.dp)) {
-                Text("قلم", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = InkBlack)
+                Text("Inkwell", fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = InkBlack)
                 Text(
                     "دفتر بيكتب بإيدك، زي الورقة",
                     fontSize = 13.sp,

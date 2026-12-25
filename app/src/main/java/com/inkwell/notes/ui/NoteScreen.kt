@@ -1,4 +1,4 @@
-package com.qalam.notes.ui
+package com.inkwell.notes.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,12 +32,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qalam.notes.data.Note
-import com.qalam.notes.ink.InkCanvas
-import com.qalam.notes.ink.InkStroke
-import com.qalam.notes.ink.InkTool
-import com.qalam.notes.ocr.HandwritingRecognizer
-import com.qalam.notes.ocr.RecognitionResult
+import com.inkwell.notes.data.Note
+import com.inkwell.notes.ink.InkCanvas
+import com.inkwell.notes.ink.InkStroke
+import com.inkwell.notes.ink.InkTool
+import com.inkwell.notes.ocr.HandwritingRecognizer
+import com.inkwell.notes.ocr.RecognitionResult
 import kotlinx.coroutines.launch
 
 private val PEN_COLORS = listOf(
