@@ -1,5 +1,10 @@
 package com.inkwell.notes
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,9 +55,24 @@ class ScreensTest {
         return s
     }
 
+    /** Screens that open a file picker need a registry owner; nothing is launched while rendering. */
+    private class IdleRegistryOwner : ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?,
+            ) = Unit
+        }
+    }
+
     private fun shoot(name: String, content: @Composable () -> Unit) {
         paparazzi.snapshot(name) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalActivityResultRegistryOwner provides IdleRegistryOwner(),
+            ) {
                 InkwellTheme { content() }
             }
         }
