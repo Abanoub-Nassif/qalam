@@ -12,8 +12,8 @@ android {
         applicationId = "com.inkwell.notes"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.0.3"
+        versionCode = 7
+        versionName = "1.0.4"
     }
 
     // One APK for everyone: both ABIs inside, no split downloads.
