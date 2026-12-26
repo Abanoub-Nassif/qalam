@@ -99,6 +99,10 @@ fun RecordScreen(state: AppState, note: Note) {
         if (recording != null) message = "التسجيل اتحفظ."
     }
 
+    fun transcribe(recording: Recording) {
+        state.withConsent { runTranscription(recording) }
+    }
+
     fun play(recording: Recording) {
         if (playing == recording.id) {
             runCatching { player?.stop() }
@@ -119,10 +123,6 @@ fun RecordScreen(state: AppState, note: Note) {
                 playing = null
             }
         }.onFailure { message = "مش قادر أشغّل التسجيل." }
-    }
-
-    fun transcribe(recording: Recording) {
-        state.withConsent { runTranscription(recording) }
     }
 
     fun runTranscription(recording: Recording) {
