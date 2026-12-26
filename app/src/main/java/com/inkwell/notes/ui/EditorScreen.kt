@@ -171,6 +171,16 @@ fun EditorScreen(state: AppState, note: Note) {
             onRecord = { persist(); showTools = false; state.screen = Screen.Recorder(note.id) },
             onMinutes = { persist(); showTools = false; state.screen = Screen.MinutesView(note.id) },
             onAssistant = { persist(); showTools = false; state.screen = Screen.Assistant(note.id) },
+            onExportWord = {
+                showTools = false
+                val file = Docx.export(context, note)
+                if (file != null) {
+                    message = "اتحفظ: ${file.name}"
+                    runCatching { Export.share(context, file) }
+                } else {
+                    message = "التصدير فشل"
+                }
+            },
             onExport = {
                 showTools = false
                 val file = Export.exportPdf(context, note)
@@ -222,6 +232,7 @@ private fun ToolsSheet(
     onMinutes: () -> Unit,
     onAssistant: () -> Unit,
     onExport: () -> Unit,
+    onExportWord: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onClose,
@@ -251,6 +262,7 @@ private fun ToolsSheet(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("تصدير PDF", false, onExport)
+                    Chip("تصدير Word", false, onExportWord)
                 }
             }
         },

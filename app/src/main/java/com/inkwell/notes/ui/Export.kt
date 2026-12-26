@@ -54,7 +54,7 @@ object Export {
         context.startActivity(Intent.createChooser(intent, "شارك الملاحظة"))
     }
 
-    private fun renderPage(page: NotePage, paper: PaperStyle): Bitmap {
+    fun renderPage(page: NotePage, paper: PaperStyle): Bitmap {
         val bitmap = Bitmap.createBitmap(PAGE_W, PAGE_H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(AndroidColor.WHITE)
