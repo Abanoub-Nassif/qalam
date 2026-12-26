@@ -10,7 +10,6 @@ import com.inkwell.notes.data.Note
 import com.inkwell.notes.data.NoteStore
 import com.inkwell.notes.data.Recorder
 import com.inkwell.notes.data.Recording
-import com.inkwell.notes.data.Recorder
 import com.inkwell.notes.data.RecordingStore
 import com.inkwell.notes.data.Settings
 import com.inkwell.notes.data.TaskItem
