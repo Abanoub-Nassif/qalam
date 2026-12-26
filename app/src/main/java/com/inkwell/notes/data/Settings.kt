@@ -18,6 +18,11 @@ class Settings(context: Context) {
         get() = prefs.getString("gemini_model", DEFAULT_MODEL).orEmpty()
         set(value) = prefs.edit().putString("gemini_model", value.trim().ifEmpty { DEFAULT_MODEL }).apply()
 
+    /** Set once the user has read and accepted what leaves the phone for transcription. */
+    var geminiConsent: Boolean
+        get() = prefs.getBoolean("gemini_consent", false)
+        set(value) = prefs.edit().putBoolean("gemini_consent", value).apply()
+
     var readingFontSp: Int
         get() = prefs.getInt("reading_font", 17)
         set(value) = prefs.edit().putInt("reading_font", value).apply()
