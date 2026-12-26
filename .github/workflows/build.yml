@@ -71,6 +71,20 @@ jobs:
           git -c user.email=ci@local -c user.name=ci commit -qm "screens $(date -u +%H%M%S)"
           git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:shots
 
+      - name: Report the signing certificate
+        run: |
+          {
+            echo '### Signing certificate'
+            echo '```'
+            APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+            if [ -n "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk 2>/dev/null | grep -i "SHA-256" || echo "apksigner found no certificate"
+            else
+              echo "apksigner not found"
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
