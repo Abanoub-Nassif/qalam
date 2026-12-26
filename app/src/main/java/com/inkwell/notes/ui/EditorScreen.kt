@@ -1,0 +1,258 @@
+package com.inkwell.notes.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.inkwell.notes.data.Note
+import com.inkwell.notes.data.NoteMarker
+import com.inkwell.notes.data.NotePage
+import com.inkwell.notes.data.PaperStyle
+import com.inkwell.notes.ink.InkCanvas
+import com.inkwell.notes.ink.InkStroke
+import com.inkwell.notes.ink.InkTool
+import com.inkwell.notes.ocr.HandwritingRecognizer
+import com.inkwell.notes.ocr.MlKitHandwritingRecognizer
+import com.inkwell.notes.ocr.RecognitionResult
+import kotlinx.coroutines.launch
+
+private val PEN_COLORS = listOf(Color(0xFF14140F), Color(0xFF5A5A52), Color(0xFF9B9B92))
+private val PEN_WIDTHS = listOf(2.6f, 4.4f, 7f)
+
+@Composable
+fun EditorScreen(state: AppState, note: Note) {
+    val context = LocalContext.current
+    val recognizer: HandwritingRecognizer = remember { MlKitHandwritingRecognizer() }
+    val scope = rememberCoroutineScope()
+
+    var pageIndex by remember(note.id) { mutableStateOf(0) }
+    val page: NotePage = note.pages.getOrElse(pageIndex) { note.pages.first() }
+    val strokes = remember(note.id, page.id) { mutableStateListOf<InkStroke>().also { it.addAll(page.strokes) } }
+    val redo = remember(note.id, page.id) { mutableStateListOf<InkStroke>() }
+
+    var tool by remember { mutableStateOf(InkTool.PEN) }
+    var shade by remember { mutableStateOf(PEN_COLORS[0]) }
+    var width by remember { mutableStateOf(PEN_WIDTHS[1]) }
+    var renaming by remember { mutableStateOf(false) }
+    var draftTitle by remember(note.id) { mutableStateOf(note.title) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var showTools by remember { mutableStateOf(false) }
+
+    fun persist() {
+        page.strokes.clear()
+        page.strokes.addAll(strokes)
+        state.saveNote(note)
+    }
+
+    Column(Modifier.fillMaxSize().background(Paper)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 22.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextLink("رجوع") { persist(); state.screen = Screen.Home }
+            Text(
+                note.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = InkBlack,
+                maxLines = 1,
+                modifier = Modifier.weight(1f).clickable { draftTitle = note.title; renaming = true }.padding(horizontal = 10.dp),
+            )
+            Text("${pageIndex + 1}/${note.pages.size}", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f),
+                modifier = Modifier.padding(horizontal = 4.dp))
+            TextLink("أدوات") { showTools = true }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Chip("قلم", tool == InkTool.PEN) { tool = InkTool.PEN }
+            Chip("تظليل", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER }
+            Chip("ممحاة", tool == InkTool.ERASER) { tool = InkTool.ERASER }
+            Box(Modifier.size(4.dp))
+            for (c in PEN_COLORS) {
+                Box(
+                    Modifier.size(20.dp).clip(RoundedCornerShape(10.dp)).background(c)
+                        .clickable { shade = c; tool = InkTool.PEN },
+                )
+            }
+            Box(Modifier.size(4.dp))
+            for (w in PEN_WIDTHS) {
+                Box(
+                    Modifier.size(24.dp).clip(RoundedCornerShape(8.dp))
+                        .background(if (width == w) InkBlack.copy(alpha = 0.1f) else Color.Transparent)
+                        .clickable { width = w },
+                    contentAlignment = Alignment.Center,
+                ) { Box(Modifier.size((w + 3).dp).clip(RoundedCornerShape(50)).background(InkBlack)) }
+            }
+            Box(Modifier.weight(1f))
+            TextLink("تراجع", enabled = strokes.isNotEmpty()) {
+                strokes.removeLastOrNull()?.let { redo.add(it); persist() }
+            }
+            TextLink("إعادة", enabled = redo.isNotEmpty()) {
+                redo.removeLastOrNull()?.let { strokes.add(it); persist() }
+            }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
+            PaperBackground(note.paper)
+            InkCanvas(
+                strokes = strokes,
+                tool = tool,
+                color = shade,
+                baseWidth = width,
+                onStrokeDone = { stroke -> strokes.add(stroke); redo.clear(); persist() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TextLink("صفحة جديدة") {
+                note.pages.add(NotePage())
+                state.saveNote(note)
+                pageIndex = note.pages.lastIndex
+            }
+            TextLink("السابق", enabled = pageIndex > 0) { if (pageIndex > 0) pageIndex-- }
+            TextLink("التالي", enabled = pageIndex < note.pages.lastIndex) { if (pageIndex < note.pages.lastIndex) pageIndex++ }
+            Box(Modifier.weight(1f))
+            TextLink(if (busy) "..." else "لنص", enabled = !busy && strokes.isNotEmpty()) {
+                busy = true
+                scope.launch {
+                    message = when (val r = recognizer.recognize(strokes.toList())) {
+                        is RecognitionResult.Text -> r.value
+                        RecognitionResult.Empty -> "مفيش كتابة كفاية"
+                        is RecognitionResult.Unavailable -> r.reason
+                    }
+                    busy = false
+                }
+            }
+        }
+    }
+
+    if (showTools) {
+        ToolsSheet(
+            note = note,
+            onClose = { showTools = false },
+            onPaper = { note.paper = it; state.saveNote(note) },
+            onMarker = { note.marker = it; state.saveNote(note) },
+            onRecord = { persist(); showTools = false; state.screen = Screen.Recorder(note.id) },
+            onMinutes = { persist(); showTools = false; state.screen = Screen.MinutesView(note.id) },
+            onAssistant = { persist(); showTools = false; state.screen = Screen.Assistant(note.id) },
+            onExport = {
+                showTools = false
+                val file = Export.exportPdf(context, note)
+                if (file != null) {
+                    message = "اتحفظ: ${file.name}"
+                    runCatching { Export.share(context, file) }
+                } else {
+                    message = "التصدير فشل"
+                }
+            },
+        )
+    }
+
+    if (renaming) {
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = draftTitle.trim()
+                    note.title = if (clean.isEmpty()) "ملاحظة" else clean
+                    renaming = false
+                    state.saveNote(note)
+                }) { Text("حفظ") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("إلغاء") } },
+            title = { Text("اسم الملاحظة") },
+            text = { OutlinedTextField(value = draftTitle, onValueChange = { draftTitle = it }, singleLine = true) },
+        )
+    }
+
+    val text = message
+    if (text != null) {
+        AlertDialog(
+            onDismissRequest = { message = null },
+            confirmButton = { TextButton(onClick = { message = null }) { Text("تمام") } },
+            title = { Text("الملاحظة") },
+            text = { Text(text) },
+        )
+    }
+}
+
+@Composable
+private fun ToolsSheet(
+    note: Note,
+    onClose: () -> Unit,
+    onPaper: (PaperStyle) -> Unit,
+    onMarker: (NoteMarker) -> Unit,
+    onRecord: () -> Unit,
+    onMinutes: () -> Unit,
+    onAssistant: () -> Unit,
+    onExport: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("تمام") } },
+        title = { Text("أدوات") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("الورق", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("مسطر", note.paper == PaperStyle.RULED) { onPaper(PaperStyle.RULED) }
+                    Chip("مربعات", note.paper == PaperStyle.GRID) { onPaper(PaperStyle.GRID) }
+                    Chip("نقط", note.paper == PaperStyle.DOTTED) { onPaper(PaperStyle.DOTTED) }
+                    Chip("فاضي", note.paper == PaperStyle.BLANK) { onPaper(PaperStyle.BLANK) }
+                }
+                Text("العلامة", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("عادي", note.marker == NoteMarker.NONE) { onMarker(NoteMarker.NONE) }
+                    Chip("عنوان", note.marker == NoteMarker.HEADING) { onMarker(NoteMarker.HEADING) }
+                    Chip("مهمة", note.marker == NoteMarker.TASK) { onMarker(NoteMarker.TASK) }
+                    Chip("نجمة", note.marker == NoteMarker.STAR) { onMarker(NoteMarker.STAR) }
+                }
+                Text("الأدوات", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("تسجيل", false, onRecord)
+                    Chip("محضر", false, onMinutes)
+                    Chip("مساعد", false, onAssistant)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("تصدير PDF", false, onExport)
+                }
+            }
+        },
+    )
+}

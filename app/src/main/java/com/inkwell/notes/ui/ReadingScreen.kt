@@ -105,15 +105,15 @@ fun ReadingScreen(state: AppState) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    TextLink("السابق", {
+                    TextLink("السابق", enabled = index > 0) {
                         val u = pdfUri
                         if (u != null && index > 0) renderPage(u, index - 1)
-                    }, index > 0)
+                    }
                     Text("${index + 1} / $pages", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f))
-                    TextLink("التالي", {
+                    TextLink("التالي", enabled = index < pages - 1) {
                         val u = pdfUri
                         if (u != null && index < pages - 1) renderPage(u, index + 1)
-                    }, index < pages - 1)
+                    }
                 }
             }
         } else if (body != null) {

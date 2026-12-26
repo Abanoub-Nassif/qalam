@@ -119,7 +119,7 @@ fun EmptyState(text: String) {
 }
 
 @Composable
-fun PillButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun PillButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier
             .height(34.dp)
@@ -134,7 +134,7 @@ fun PillButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
 }
 
 @Composable
-fun TextLink(label: String, onClick: () -> Unit, enabled: Boolean = true) {
+fun TextLink(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
         label,
         fontSize = 12.sp,
