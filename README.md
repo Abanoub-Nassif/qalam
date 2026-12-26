@@ -18,6 +18,24 @@ The name is a placeholder. Rename the repo and the app whenever you like.
 - **Recording** per note: a big timer, a live level meter, files saved on the device, with a
   transcript button that is not wired to a service yet.
 - **Handwriting to text** behind a button, using Google ML Kit digital ink. See the warning below.
+- **Reading**: PDF pages rendered in the app, and ePub through the Readium navigator (real
+  pagination, font size adjustable while reading).
+- **Export**: PDF (the pages as drawn), a real `.docx` (OOXML, one page image per note page), and
+  Android share.
+- **Transcription and minutes** through Google Gemini, with the user's own key in Settings. A
+  one-time consent screen names exactly what leaves the phone before the first request.
+- **Crash-safe recording**: audio is written as ADTS/AAC, so a recording cut off by a kill is
+  still playable, and a pending marker lets the next launch adopt it.
+- **The icon set** in `res/drawable-nodpi` is drawn art, not emoji: 30 thin ink-line glyphs,
+  shipped as transparent PNGs and tinted at draw time.
+
+## Data on the device
+
+Notes, recordings and tasks live in the app's private storage and are **excluded** from Android
+cloud backup, so the README's promise holds. Note files are written to a temporary file and renamed
+into place, so an interrupted save cannot truncate a note. The only things that ever leave the
+device are the recording and its transcript, and only when the user taps transcribe and has
+accepted the consent screen.
 
 ## Decisions on record
 
