@@ -36,6 +36,7 @@ fun InkCanvas(
     color: Color,
     baseWidth: Float,
     onStrokeDone: (InkStroke) -> Unit,
+    penOnly: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val live = remember { mutableStateOf<InkStroke?>(null) }
@@ -45,6 +46,7 @@ fun InkCanvas(
     val currentWidth by rememberUpdatedState(baseWidth)
     val currentDone by rememberUpdatedState(onStrokeDone)
     val stylusDown = remember { mutableStateOf(false) }
+    val currentPenOnly by rememberUpdatedState(penOnly)
 
     Canvas(
         modifier = modifier
@@ -54,6 +56,12 @@ fun InkCanvas(
                     while (true) {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downIsStylus = down.type == PointerType.Stylus
+                        // Pen-only mode: nothing but a stylus writes, so a palm that lands first
+                        // cannot leave a mark either.
+                        if (currentPenOnly && !downIsStylus) {
+                            down.consume()
+                            continue
+                        }
                         // Palm rejection: while the pen is down, a finger or palm contact is not ink.
                         if (!downIsStylus && stylusDown.value) {
                             down.consume()

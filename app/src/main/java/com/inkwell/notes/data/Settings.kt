@@ -23,6 +23,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("gemini_consent", false)
         set(value) = prefs.edit().putBoolean("gemini_consent", value).apply()
 
+    /** When on, only a stylus writes: a finger or a resting palm never leaves a mark. */
+    var penOnly: Boolean
+        get() = prefs.getBoolean("pen_only", false)
+        set(value) = prefs.edit().putBoolean("pen_only", value).apply()
+
     var readingFontSp: Int
         get() = prefs.getInt("reading_font", 17)
         set(value) = prefs.edit().putInt("reading_font", value).apply()

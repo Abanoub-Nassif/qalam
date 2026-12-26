@@ -57,6 +57,7 @@ fun EditorScreen(state: AppState, note: Note) {
     val redo = remember(note.id, page.id) { mutableStateListOf<InkStroke>() }
 
     var tool by remember { mutableStateOf(InkTool.PEN) }
+    var penOnly by remember { mutableStateOf(state.settings.penOnly) }
     var shade by remember { mutableStateOf(PEN_COLORS[0]) }
     var width by remember { mutableStateOf(PEN_WIDTHS[1]) }
     var renaming by remember { mutableStateOf(false) }
@@ -98,6 +99,10 @@ fun EditorScreen(state: AppState, note: Note) {
             ChipIcon("قلم", "nib", tool == InkTool.PEN) { tool = InkTool.PEN }
             ChipIcon("تظليل", "marker", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER }
             ChipIcon("ممحاة", "eraser", tool == InkTool.ERASER) { tool = InkTool.ERASER }
+            ChipIcon("قلم بس", "nib", penOnly) {
+                penOnly = !penOnly
+                state.settings.penOnly = penOnly
+            }
             Box(Modifier.size(4.dp))
             for (c in PEN_COLORS) {
                 Box(
@@ -131,6 +136,7 @@ fun EditorScreen(state: AppState, note: Note) {
                 color = shade,
                 baseWidth = width,
                 onStrokeDone = { stroke -> strokes.add(stroke); redo.clear(); persist() },
+                penOnly = penOnly,
                 modifier = Modifier.fillMaxSize(),
             )
         }
