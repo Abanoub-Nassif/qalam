@@ -67,7 +67,10 @@ class GeminiClient(private val settings: Settings) {
                 var probe = end
                 val floor = maxOf(start, end - 8192)
                 while (probe > floor) {
-                    if (all[probe].toInt() and 0xFF == 0xFF && (all[probe + 1].toInt() and 0xF0) == 0xF0) break
+                    val sync = probe + 1 < all.size &&
+                        (all[probe].toInt() and 0xFF) == 0xFF &&
+                        (all[probe + 1].toInt() and 0xF0) == 0xF0
+                    if (sync) break
                     probe--
                 }
                 if (probe > floor) end = probe
