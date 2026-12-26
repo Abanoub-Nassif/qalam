@@ -61,7 +61,7 @@ class GeminiClient(private val settings: Settings) {
         val pieces = mutableListOf<ByteArray>()
         var start = 0
         while (start < all.size) {
-            var end = minOf(start + MAX_INLINE, all.size)
+            var end = minOf(start + MAX_INLINE.toInt(), all.size)
             if (end < all.size) {
                 // Walk back to the last ADTS sync word so no frame is cut in half.
                 var probe = end
