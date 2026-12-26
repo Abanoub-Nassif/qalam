@@ -58,6 +58,8 @@ jobs:
 
       - name: Publish the rendered screens
         if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           SRC="$GITHUB_WORKSPACE/app/src/test/snapshots/images"
