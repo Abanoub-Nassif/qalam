@@ -28,10 +28,10 @@ import androidx.compose.ui.unit.sp
 fun ToolButton(
     icon: String,
     label: String? = null,
-    description: String? = null,
     selected: Boolean = false,
     enabled: Boolean = true,
     width: Dp = 52.dp,
+    description: String? = null,
     onClick: () -> Unit,
 ) {
     val alpha = when {
