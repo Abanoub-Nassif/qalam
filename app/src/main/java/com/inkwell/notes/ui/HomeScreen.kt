@@ -143,16 +143,12 @@ private fun NoteCard(note: Note, hasRecording: Boolean, onClick: () -> Unit, onD
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when (note.marker) {
-                        NoteMarker.STAR -> "★"
-                        NoteMarker.TASK -> "✓"
-                        NoteMarker.HEADING -> "H"
-                        NoteMarker.NONE -> "•"
-                    },
-                    fontSize = 13.sp,
-                    color = InkBlack.copy(alpha = 0.45f),
-                )
+                when (note.marker) {
+                    NoteMarker.STAR -> InkIcon("star", size = 14.dp, alpha = 0.45f)
+                    NoteMarker.TASK -> InkIcon("check", size = 14.dp, alpha = 0.45f)
+                    NoteMarker.HEADING -> InkIcon("title", size = 14.dp, alpha = 0.45f)
+                    NoteMarker.NONE -> InkIcon("notes", size = 14.dp, alpha = 0.3f)
+                }
                 Spacer(Modifier.size(6.dp))
                 Text(
                     note.title,

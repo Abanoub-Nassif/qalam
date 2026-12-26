@@ -139,7 +139,7 @@ private fun TaskRow(state: AppState, task: TaskItem) {
                 Modifier.clip(RoundedCornerShape(8.dp)).background(InkBlack.copy(alpha = 0.06f))
                     .clickable { state.upsertTask(task.copy(done = !task.done)) }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-            ) { Text(if (task.done) "✓" else "○", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.7f)) }
+            ) { InkIcon("check", size = 18.dp, alpha = if (task.done) 0.85f else 0.22f) }
             Text(
                 task.title,
                 fontSize = 13.sp,
@@ -147,15 +147,12 @@ private fun TaskRow(state: AppState, task: TaskItem) {
                 color = InkBlack.copy(alpha = if (task.done) 0.45f else 0.9f),
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
             )
-            Text(
-                if (task.focus) "★" else "☆",
-                fontSize = 14.sp, color = InkBlack.copy(alpha = 0.55f),
-                modifier = Modifier.clickable { state.upsertTask(task.copy(focus = !task.focus)) }.padding(6.dp),
-            )
-            Text(
-                "حذف", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.35f),
-                modifier = Modifier.clickable { state.deleteTask(task.id) }.padding(4.dp),
-            )
+            Box(Modifier.clickable { state.upsertTask(task.copy(focus = !task.focus)) }.padding(6.dp)) {
+                InkIcon("star", size = 18.dp, alpha = if (task.focus) 0.8f else 0.28f)
+            }
+            Box(Modifier.clickable { state.deleteTask(task.id) }.padding(4.dp)) {
+                InkIcon("trash", size = 17.dp, alpha = 0.35f)
+            }
         }
     }
 }

@@ -58,7 +58,7 @@ fun AssistantScreen(state: AppState, note: Note) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PillButton(if (busy) "..." else "اسأل", enabled = !busy && question.isNotBlank()) {
+                PillIcon(if (busy) "..." else "اسأل", "send", enabled = !busy && question.isNotBlank()) {
                     busy = true
                     scope.launch {
                         answer = runCatching { state.gemini.ask(question, context()) }
@@ -66,7 +66,7 @@ fun AssistantScreen(state: AppState, note: Note) {
                         busy = false
                     }
                 }
-                PillButton("رتّب الكتابة", enabled = !busy) {
+                PillIcon("رتّب الكتابة", "highlight", enabled = !busy) {
                     val text = note.transcript
                     if (text.isNullOrBlank()) answer = "مفيش نص مرتبط بالملاحظة لسه."
                     else {
@@ -77,7 +77,7 @@ fun AssistantScreen(state: AppState, note: Note) {
                         }
                     }
                 }
-                PillButton("ترجم للإنجليزي", enabled = !busy) {
+                PillIcon("ترجم للإنجليزي", "sparkle", enabled = !busy) {
                     val text = note.transcript ?: note.title
                     busy = true
                     scope.launch {
