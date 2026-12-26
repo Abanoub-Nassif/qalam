@@ -11,6 +11,8 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -55,17 +57,79 @@ data class BackupPreview(
  * without carrying a secret.
  *
  * The reader trusts nothing in the archive: names have to be one plain file inside one of the three
- * known folders, every entry is checked against the caps in [BackupLimits], and every byte is
- * checked against the SHA-256 recorded in the manifest. A restore lands in a staging folder and
- * only replaces the live folders once the whole archive has been read and verified, so a bad or
- * interrupted file leaves the device exactly as it was.
+ * known folders, the file type has to be one the app writes, every entry is checked against the caps
+ * in [BackupLimits], every byte is checked against the SHA-256 in the manifest, and the archive has
+ * to hold one consistent generation of the data. A restore is a single transaction: everything is
+ * read and checked in a staging folder first, a journal marks the swap, and a kill in the middle
+ * rolls the device back to the state it was in.
  */
 class BackupEngine(
     private val filesDir: File,
     private val limits: BackupLimits = BackupLimits(),
 ) {
 
-    fun exportTo(out: OutputStream): BackupSummary {
+    fun exportTo(out: OutputStream): BackupSummary = exclusive { writeArchive(out) }
+
+    /**
+     * Writes the archive to [target] first and reports the size of the file that landed there, so a
+     * failed export never leaves a half-written file where a good backup used to be.
+     */
+    fun exportToFile(target: File): BackupSummary = exclusive {
+        val summary = target.outputStream().use { writeArchive(it) }
+        summary.copy(bytes = target.length())
+    }
+
+    /**
+     * Reads, verifies and understands the whole archive without touching the live folders: the bytes
+     * land in a temporary folder, get checked entry by entry, and the cross-references between the
+     * notes, the recordings and their index all have to hold. The fingerprint that comes back pins
+     * these exact bytes, so [restore] can refuse a file that changed after the preview.
+     */
+    fun inspect(input: InputStream): BackupPreview = exclusive {
+        val staging = stagingFolder(INSPECT_PREFIX)
+        try {
+            val entries = read(input, staging)
+            validate(staging, entries)
+            val disk = diskState()
+            val inBackup = entries.map { it.path }.toSet()
+            BackupPreview(
+                notes = entries.count { it.isNote() },
+                recordings = entries.count { it.isRecording() },
+                tasks = entries.count { it.isTask() },
+                bytes = entries.sumOf { it.size },
+                currentNotes = disk.notes,
+                currentRecordings = disk.recordings,
+                currentTasks = disk.tasks,
+                removed = disk.paths.count { it !in inBackup },
+                fingerprint = fingerprint(entries),
+            )
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    fun restore(input: InputStream, expectedFingerprint: String? = null): BackupSummary = exclusive {
+        val staging = stagingFolder(STAGING_PREFIX)
+        val entries = try {
+            read(input, staging)
+        } catch (t: Throwable) {
+            staging.deleteRecursively()
+            throw t
+        }
+        try {
+            validate(staging, entries)
+            if (expectedFingerprint != null && fingerprint(entries) != expectedFingerprint) {
+                throw BackupException("الملف اتغيّر بعد ما اتفحص. اختاره تاني واتأكد من اللي جواه.")
+            }
+            swap(staging)
+        } catch (t: Throwable) {
+            staging.deleteRecursively()
+            throw t
+        }
+        summary(entries, entries.sumOf { it.size })
+    }
+
+    private fun writeArchive(out: OutputStream): BackupSummary {
         val entries = mutableListOf<BackupEntry>()
         var total = 0L
         ZipOutputStream(BufferedOutputStream(out)).use { zip ->
@@ -74,6 +138,9 @@ class BackupEngine(
                 if (!dir.isDirectory) continue
                 for (file in dir.listFiles().orEmpty().sortedBy { it.name }) {
                     if (!file.isFile || !NAME.matches(file.name) || !allowed(folder, file.name)) continue
+                    if (entries.size + 1 >= limits.maxEntries) {
+                        throw BackupException("البيانات أكبر من الحد المسموح للنسخة (${limits.maxEntries} ملف)")
+                    }
                     if (file.length() > limits.maxEntryBytes) {
                         throw BackupException("«${file.name}» أكبر من الحد المسموح في النسخة")
                     }
@@ -111,67 +178,114 @@ class BackupEngine(
         return summary(entries, total)
     }
 
-    /**
-     * Writes the archive to [target] first and reports the size of the file that landed there, so a
-     * failed export never leaves a half-written file where a good backup used to be.
-     */
-    fun exportToFile(target: File): BackupSummary {
-        val summary = target.outputStream().use { exportTo(it) }
-        return summary.copy(bytes = target.length())
-    }
-
-    /**
-     * Reads, verifies and understands the whole archive without touching the live folders: the bytes
-     * land in a temporary folder, get checked entry by entry, and the cross-references between the
-     * notes, the recordings and their index all have to hold. The fingerprint that comes back pins
-     * these exact bytes, so [restore] can refuse a file that changed after the preview.
-     */
-    fun inspect(input: InputStream): BackupPreview {
-        val staging = File(filesDir, INSPECT_STAGING)
-        staging.deleteRecursively()
-        if (!staging.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت للفحص")
-        try {
-            val entries = read(input, staging)
-            validate(staging, entries)
-            val disk = diskEntries()
-            val inBackup = entries.map { it.path }.toSet()
-            return BackupPreview(
-                notes = entries.count { it.isNote() },
-                recordings = entries.count { it.isRecording() },
-                tasks = entries.count { it.isTask() },
-                bytes = entries.sumOf { it.size },
-                currentNotes = disk.count { it.isNote() },
-                currentRecordings = disk.count { it.isRecording() },
-                currentTasks = disk.count { it.isTask() },
-                removed = disk.count { it.path !in inBackup },
-                fingerprint = fingerprint(entries),
+    private fun manifest(entries: List<BackupEntry>, total: Long): JSONObject {
+        val files = JSONArray()
+        for (entry in entries) {
+            files.put(
+                JSONObject()
+                    .put("path", entry.path)
+                    .put("size", entry.size)
+                    .put("sha256", entry.sha256)
             )
-        } finally {
-            staging.deleteRecursively()
         }
+        return JSONObject()
+            .put("app", "Inkwell")
+            .put("format", FORMAT)
+            .put("createdAt", System.currentTimeMillis())
+            .put("totalBytes", total)
+            .put("files", files)
     }
 
-    fun restore(input: InputStream, expectedFingerprint: String? = null): BackupSummary {
-        val staging = File(filesDir, STAGING)
-        staging.deleteRecursively()
-        if (!staging.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت للاستعادة")
-        val entries = try {
-            read(input, staging)
-        } catch (t: Throwable) {
-            staging.deleteRecursively()
-            throw t
-        }
-        try {
-            validate(staging, entries)
-            if (expectedFingerprint != null && fingerprint(entries) != expectedFingerprint) {
-                throw BackupException("الملف اتغيّر بعد ما اتفحص. اختاره تاني واتأكد من اللي جواه.")
+    /**
+     * Streams the archive once. With [stage] set, each entry is also written under it, after its
+     * name has been accepted; the manifest is checked against what was actually read.
+     */
+    private fun read(input: InputStream, stage: File): List<BackupEntry> {
+        val entries = mutableListOf<BackupEntry>()
+        val seen = HashSet<String>()
+        var manifestText: String? = null
+        var total = 0L
+        var count = 0
+        ZipInputStream(BufferedInputStream(input)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                count++
+                if (count > limits.maxEntries) {
+                    throw BackupException("النسخة فيها مدخلات أكتر من الحد المسموح (${limits.maxEntries})")
+                }
+                // The app never writes folder entries, and skipping them costs work for nothing.
+                if (entry.isDirectory) throw BackupException("النسخة فيها مدخل مجلد مش مسموح: ${entry.name}")
+                if (entry.name == MANIFEST) {
+                    if (manifestText != null) throw BackupException("النسخة فيها بيان مكرر")
+                    manifestText = String(readCapped(zip, limits.maxManifestBytes, "بيان النسخة"), Charsets.UTF_8)
+                } else {
+                    val slash = entry.name.indexOf('/')
+                    if (slash <= 0 || slash != entry.name.lastIndexOf('/')) {
+                        throw BackupException("مسار غير مسموح في النسخة: ${entry.name}")
+                    }
+                    val folder = entry.name.substring(0, slash)
+                    val name = entry.name.substring(slash + 1)
+                    if (folder !in FOLDERS) throw BackupException("مجلد غير معروف في النسخة: $folder")
+                    if (!NAME.matches(name)) throw BackupException("اسم ملف غير مسموح في النسخة: $name")
+                    if (!allowed(folder, name)) throw BackupException("نوع ملف غير مسموح في النسخة: $name")
+                    val path = "$folder/$name"
+                    if (!seen.add(path)) throw BackupException("ملف مكرر في النسخة: $path")
+                    val target = File(File(stage, folder).apply { mkdirs() }, name)
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var size = 0L
+                    val sink = target.outputStream().buffered()
+                    try {
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = zip.read(buffer)
+                            if (read < 0) break
+                            size += read
+                            if (size > limits.maxEntryBytes) {
+                                throw BackupException("«$path» أكبر من الحد المسموح في النسخة")
+                            }
+                            total += read
+                            if (total > limits.maxTotalBytes) {
+                                throw BackupException("حجم النسخة أكبر من الحد المسموح")
+                            }
+                            digest.update(buffer, 0, read)
+                            sink.write(buffer, 0, read)
+                        }
+                    } finally {
+                        sink.close()
+                    }
+                    entries += BackupEntry(folder, name, size, hex(digest.digest()))
+                }
+                zip.closeEntry()
             }
-            swap(staging)
-        } catch (t: Throwable) {
-            staging.deleteRecursively()
-            throw t
         }
-        return summary(entries, entries.sumOf { it.size })
+        val text = manifestText ?: throw BackupException("الملف ده مش نسخة Inkwell: مفيش بيان جواه")
+        val manifest = runCatching { JSONObject(text) }.getOrNull()
+            ?: throw BackupException("بيان النسخة تالف")
+        if (manifest.optString("app") != "Inkwell") throw BackupException("الملف ده مش نسخة Inkwell")
+        val format = manifest.optInt("format", 0)
+        if (format != FORMAT) {
+            throw BackupException("النسخة دي من إصدار تاني ($format) ومش بنقدر نتأكد إنها سليمة. اعمل نسخة جديدة.")
+        }
+        verify(manifest, entries, total)
+        return entries
+    }
+
+    private fun verify(manifest: JSONObject, entries: List<BackupEntry>, total: Long) {
+        val files = manifest.optJSONArray("files") ?: throw BackupException("بيان النسخة ناقص")
+        if (files.length() != entries.size) throw BackupException("عدد الملفات في البيان مش مطابق للنسخة")
+        val byPath = entries.associateBy { it.path }
+        val listed = HashSet<String>()
+        for (i in 0 until files.length()) {
+            val item = files.optJSONObject(i) ?: throw BackupException("بيان النسخة تالف")
+            val path = item.optString("path")
+            if (!listed.add(path)) throw BackupException("ملف مكرر في البيان: $path")
+            val actual = byPath[path] ?: throw BackupException("البيان بيذكر ملف مش موجود: $path")
+            if (item.optLong("size", -1L) != actual.size) throw BackupException("حجم «$path» مش مطابق للبيان")
+            if (!item.optString("sha256").equals(actual.sha256, ignoreCase = true)) {
+                throw BackupException("«$path» اتغيّر بعد ما النسخة اتعملت")
+            }
+        }
+        if (manifest.optLong("totalBytes", -1L) != total) throw BackupException("إجمالي حجم النسخة مش مطابق للبيان")
     }
 
     /**
@@ -232,117 +346,15 @@ class BackupEngine(
         return hex(digest.digest())
     }
 
-    private fun manifest(entries: List<BackupEntry>, total: Long): JSONObject {
-        val files = JSONArray()
-        for (entry in entries) {
-            files.put(
-                JSONObject()
-                    .put("path", entry.path)
-                    .put("size", entry.size)
-                    .put("sha256", entry.sha256)
-            )
-        }
-        return JSONObject()
-            .put("app", "Inkwell")
-            .put("format", FORMAT)
-            .put("createdAt", System.currentTimeMillis())
-            .put("totalBytes", total)
-            .put("files", files)
-    }
-
     /**
-     * Streams the archive once. With [stage] set, each entry is also written under it, after its
-     * name has been accepted; the manifest is checked against what was actually read.
+     * Replaces the three live folders with their staged copies as one transaction. A journal written
+     * before the first rename is the commit point: while it exists, a restart rolls everything back
+     * to the old generation, so the folders can never end up from two different restores.
      */
-    private fun read(input: InputStream, stage: File?): List<BackupEntry> {
-        val entries = mutableListOf<BackupEntry>()
-        val seen = HashSet<String>()
-        var manifestText: String? = null
-        var total = 0L
-        var count = 0
-        ZipInputStream(BufferedInputStream(input)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                count++
-                if (count > limits.maxEntries) {
-                    throw BackupException("النسخة فيها مدخلات أكتر من الحد المسموح (${limits.maxEntries})")
-                }
-                if (!entry.isDirectory) {
-                    if (entry.name == MANIFEST) {
-                        manifestText = String(readCapped(zip, limits.maxManifestBytes, "بيان النسخة"), Charsets.UTF_8)
-                    } else {
-                        val slash = entry.name.indexOf('/')
-                        if (slash <= 0 || slash != entry.name.lastIndexOf('/')) {
-                            throw BackupException("مسار غير مسموح في النسخة: ${entry.name}")
-                        }
-                        val folder = entry.name.substring(0, slash)
-                        val name = entry.name.substring(slash + 1)
-                        if (folder !in FOLDERS) throw BackupException("مجلد غير معروف في النسخة: $folder")
-                        if (!NAME.matches(name)) throw BackupException("اسم ملف غير مسموح في النسخة: $name")
-                        if (!allowed(folder, name)) throw BackupException("نوع ملف غير مسموح في النسخة: $name")
-                        val path = "$folder/$name"
-                        if (!seen.add(path)) throw BackupException("ملف مكرر في النسخة: $path")
-                        val target = stage?.let { File(File(it, folder).apply { mkdirs() }, name) }
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        var size = 0L
-                        val sink = target?.outputStream()?.buffered()
-                        try {
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val read = zip.read(buffer)
-                                if (read < 0) break
-                                size += read
-                                if (size > limits.maxEntryBytes) {
-                                    throw BackupException("«$path» أكبر من الحد المسموح في النسخة")
-                                }
-                                total += read
-                                if (total > limits.maxTotalBytes) {
-                                    throw BackupException("حجم النسخة أكبر من الحد المسموح")
-                                }
-                                digest.update(buffer, 0, read)
-                                sink?.write(buffer, 0, read)
-                            }
-                        } finally {
-                            sink?.close()
-                        }
-                        entries += BackupEntry(folder, name, size, hex(digest.digest()))
-                    }
-                }
-                zip.closeEntry()
-            }
-        }
-        val text = manifestText ?: throw BackupException("الملف ده مش نسخة Inkwell: مفيش بيان جواه")
-        val manifest = runCatching { JSONObject(text) }.getOrNull()
-            ?: throw BackupException("بيان النسخة تالف")
-        if (manifest.optString("app") != "Inkwell") throw BackupException("الملف ده مش نسخة Inkwell")
-        val format = manifest.optInt("format", 0)
-        if (format < 1 || format > FORMAT) throw BackupException("النسخة دي من إصدار مش معروف")
-        if (format >= 2) verify(manifest, entries, total)
-        return entries
-    }
-
-    private fun verify(manifest: JSONObject, entries: List<BackupEntry>, total: Long) {
-        val files = manifest.optJSONArray("files") ?: throw BackupException("بيان النسخة ناقص")
-        if (files.length() != entries.size) throw BackupException("عدد الملفات في البيان مش مطابق للنسخة")
-        val byPath = entries.associateBy { it.path }
-        val listed = HashSet<String>()
-        for (i in 0 until files.length()) {
-            val item = files.optJSONObject(i) ?: throw BackupException("بيان النسخة تالف")
-            val path = item.optString("path")
-            if (!listed.add(path)) throw BackupException("ملف مكرر في البيان: $path")
-            val actual = byPath[path] ?: throw BackupException("البيان بيذكر ملف مش موجود: $path")
-            if (item.optLong("size", -1L) != actual.size) throw BackupException("حجم «$path» مش مطابق للبيان")
-            if (!item.optString("sha256").equals(actual.sha256, ignoreCase = true)) {
-                throw BackupException("«$path» اتغيّر بعد ما النسخة اتعملت")
-            }
-        }
-        if (manifest.optLong("totalBytes", -1L) != total) throw BackupException("إجمالي حجم النسخة مش مطابق للبيان")
-    }
-
-    /** Replaces each live folder with its staged copy, and puts the old ones back if anything fails. */
     private fun swap(staging: File) {
-        val installed = mutableListOf<Pair<File, File>>()
-        val saved = mutableListOf<Pair<File, File>>()
+        val journal = File(filesDir, JOURNAL)
+        val present = FOLDERS.filter { File(filesDir, it).exists() }
+        journal.writeText(JSONObject().put("present", JSONArray(present)).toString())
         try {
             for (folder in FOLDERS) {
                 val live = File(filesDir, folder)
@@ -350,25 +362,84 @@ class BackupEngine(
                 if (!staged.isDirectory) staged.mkdirs()
                 val old = File(filesDir, "$folder.restore-old")
                 old.deleteRecursively()
-                if (live.exists()) {
-                    if (!live.renameTo(old)) throw BackupException("مش قادر أستبدل مجلد $folder")
-                    saved += live to old
-                }
+                if (live.exists() && !live.renameTo(old)) throw BackupException("مش قادر أستبدل مجلد $folder")
                 if (!staged.renameTo(live)) throw BackupException("مش قادر أحط مجلد $folder مكانه")
-                installed += staged to live
             }
         } catch (t: Throwable) {
-            for ((staged, live) in installed.asReversed()) runCatching { live.renameTo(staged) }
-            for ((live, old) in saved.asReversed()) runCatching { old.renameTo(live) }
+            rollback()
             throw t
         }
-        for ((_, old) in saved) old.deleteRecursively()
+        journal.delete()
+        for (folder in FOLDERS) File(filesDir, "$folder.restore-old").deleteRecursively()
     }
 
-    private fun diskEntries(): List<BackupEntry> = FOLDERS.flatMap { folder ->
-        File(filesDir, folder).listFiles().orEmpty()
-            .filter { it.isFile && NAME.matches(it.name) }
-            .map { BackupEntry(folder, it.name, it.length(), "") }
+    /** Puts the generation that was there before the interrupted swap back in place. */
+    private fun rollback() {
+        val journal = File(filesDir, JOURNAL)
+        if (!journal.isFile) return
+        val present = runCatching {
+            val array = JSONObject(journal.readText()).optJSONArray("present")
+            (0 until (array?.length() ?: 0)).map { array?.optString(it).orEmpty() }.toSet()
+        }.getOrDefault(FOLDERS.toSet())
+        for (folder in FOLDERS) {
+            val live = File(filesDir, folder)
+            val old = File(filesDir, "$folder.restore-old")
+            if (old.isDirectory) {
+                live.deleteRecursively()
+                old.renameTo(live)
+            } else if (folder !in present) {
+                // There was nothing here before the swap, so nothing should be here now.
+                live.deleteRecursively()
+            }
+        }
+        journal.delete()
+    }
+
+    private data class DiskState(
+        val notes: Int,
+        val recordings: Int,
+        val tasks: Int,
+        val paths: Set<String>,
+    )
+
+    /** Everything that is on disk now, so the preview can say exactly what a restore would remove. */
+    private fun diskState(): DiskState {
+        var notes = 0
+        var recordings = 0
+        var tasks = 0
+        val paths = mutableSetOf<String>()
+        for (folder in FOLDERS) {
+            val dir = File(filesDir, folder)
+            if (!dir.isDirectory) continue
+            for (file in dir.walkTopDown()) {
+                if (!file.isFile) continue
+                paths += "$folder/${file.relativeTo(dir).invariantSeparatorsPath}"
+                val name = file.name
+                when {
+                    folder == "recordings" -> if (!name.endsWith(".json")) recordings++
+                    !name.endsWith(".json") -> Unit
+                    folder == "notes" -> notes++
+                    else -> tasks++
+                }
+            }
+        }
+        return DiskState(notes, recordings, tasks, paths)
+    }
+
+    private fun stagingFolder(prefix: String): File {
+        val folder = File(filesDir, "$prefix-${UUID.randomUUID()}")
+        folder.deleteRecursively()
+        if (!folder.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت")
+        return folder
+    }
+
+    private fun <T> exclusive(block: () -> T): T {
+        if (!LOCK.tryLock()) throw BackupException("فيه عملية نسخ أو استعادة شغالة دلوقتي. استنى تخلص الأول.")
+        try {
+            return block()
+        } finally {
+            LOCK.unlock()
+        }
     }
 
     private fun readCapped(input: InputStream, cap: Long, what: String): ByteArray {
@@ -401,21 +472,26 @@ class BackupEngine(
     companion object {
         const val MANIFEST = "inkwell-backup.json"
         const val FORMAT = 2
-        private const val STAGING = ".restore-staging"
-        private const val INSPECT_STAGING = ".inspect-staging"
+        private const val JOURNAL = ".restore-journal"
+        private const val STAGING_PREFIX = ".restore-staging"
+        private const val INSPECT_PREFIX = ".inspect-staging"
         private val FOLDERS = listOf("notes", "recordings", "tasks")
 
-        /** Only the app's own file types travel: note and task JSON, and the audio it records. */
-        private val AUDIO = setOf("aac", "m4a", "mp3", "wav", "ogg", "opus", "3gp", "amr", "flac", "webm")
-
-        private fun allowed(folder: String, name: String): Boolean {
-            val extension = name.substringAfterLast('.', "").lowercase()
-            return if (folder == "recordings") extension == "json" || extension in AUDIO else extension == "json"
-        }
+        /** One operation at a time: two of them would fight over the same folders. */
+        private val LOCK = ReentrantLock()
 
         /** One plain file name: no separators, no dot-dot, nothing that climbs out of its folder. */
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
+
+        /** Only the app's own file types travel, spelled the way the app spells them. */
+        private val AUDIO = setOf("aac", "m4a", "mp3", "wav", "ogg", "opus", "3gp", "amr", "flac", "webm")
+
         private val HEX = "0123456789abcdef".toCharArray()
+
+        private fun allowed(folder: String, name: String): Boolean {
+            val extension = name.substringAfterLast('.', "")
+            return if (folder == "recordings") extension == "json" || extension in AUDIO else extension == "json"
+        }
 
         private fun hex(bytes: ByteArray): String {
             val sb = StringBuilder(bytes.size * 2)
@@ -427,19 +503,23 @@ class BackupEngine(
         }
 
         /**
-         * A swap that died halfway leaves the old folder beside the live one. Put it back if the live
-         * folder never arrived, and drop it if the new one is in place.
+         * Runs at startup: an interrupted restore is rolled back while its journal still exists, and
+         * anything temporary is swept away. It never throws, and it leaves the journal in place if it
+         * could not finish, so the next launch tries again instead of losing the old generation.
          */
         fun recoverInterrupted(filesDir: File) {
-            for (folder in FOLDERS) {
-                val live = File(filesDir, folder)
-                val old = File(filesDir, "$folder.restore-old")
-                if (old.isDirectory) {
-                    if (live.exists()) old.deleteRecursively() else runCatching { old.renameTo(live) }
-                }
+            val journal = File(filesDir, JOURNAL)
+            if (journal.isFile) {
+                val rolledBack = runCatching { BackupEngine(filesDir).rollback() }.isSuccess
+                if (!rolledBack) return
             }
-            File(filesDir, STAGING).deleteRecursively()
-            File(filesDir, INSPECT_STAGING).deleteRecursively()
+            for (folder in FOLDERS) {
+                val old = File(filesDir, "$folder.restore-old")
+                if (old.isDirectory) old.deleteRecursively()
+            }
+            filesDir.listFiles().orEmpty()
+                .filter { it.isDirectory && (it.name.startsWith(STAGING_PREFIX) || it.name.startsWith(INSPECT_PREFIX)) }
+                .forEach { runCatching { it.deleteRecursively() } }
         }
     }
 }
@@ -452,7 +532,7 @@ object Backup {
         cache.deleteRecursively()
         if (!cache.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت للنسخة")
         try {
-            val temp = File(cache, "inkwell-backup.zip")
+            val temp = File(cache, "inkwell-backup-${UUID.randomUUID()}.zip")
             val summary = BackupEngine(context.filesDir).exportToFile(temp)
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 temp.inputStream().use { it.copyTo(out) }

@@ -43,7 +43,11 @@ import com.inkwell.notes.ink.InkTool
 import com.inkwell.notes.ocr.HandwritingRecognizer
 import com.inkwell.notes.ocr.MlKitHandwritingRecognizer
 import com.inkwell.notes.ocr.RecognitionResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.PaddingValues
 
@@ -56,18 +60,22 @@ fun EditorScreen(state: AppState, note: Note) {
     val recognizer: HandwritingRecognizer = remember { MlKitHandwritingRecognizer() }
     val scope = rememberCoroutineScope()
 
-    var pageIndex by remember(note.id) { mutableStateOf(0) }
+    var pageIndex by rememberSaveable(note.id) { mutableStateOf(0) }
     val page: NotePage = note.pages.getOrElse(pageIndex) { note.pages.first() }
     val strokes = remember(note.id, page.id) { mutableStateListOf<InkStroke>().also { it.addAll(page.strokes) } }
     val redo = remember(note.id, page.id) { mutableStateListOf<InkStroke>() }
 
-    var tool by remember { mutableStateOf(InkTool.PEN) }
+    // Kept across rotation: the page, the tool and the ink are part of what the user is doing.
+    var toolName by rememberSaveable { mutableStateOf(InkTool.PEN.name) }
+    val tool = runCatching { InkTool.valueOf(toolName) }.getOrDefault(InkTool.PEN)
     var penOnly by remember { mutableStateOf(state.settings.penOnly) }
     var tagDialog by remember { mutableStateOf(false) }
     var removingTag by remember { mutableStateOf<String?>(null) }
     var draftTag by remember { mutableStateOf("") }
-    var shade by remember { mutableStateOf(PEN_COLORS[0]) }
-    var width by remember { mutableStateOf(PEN_WIDTHS[1]) }
+    var shadeIndex by rememberSaveable { mutableStateOf(0) }
+    val shade = PEN_COLORS[shadeIndex.coerceIn(0, PEN_COLORS.lastIndex)]
+    var widthIndex by rememberSaveable { mutableStateOf(1) }
+    val width = PEN_WIDTHS[widthIndex.coerceIn(0, PEN_WIDTHS.lastIndex)]
     var renaming by remember { mutableStateOf(false) }
     var draftTitle by remember(note.id) { mutableStateOf(note.title) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -110,9 +118,9 @@ fun EditorScreen(state: AppState, note: Note) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { ToolButton("nib", "قلم", tool == InkTool.PEN) { tool = InkTool.PEN } }
-            item { ToolButton("marker", "تظليل", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER } }
-            item { ToolButton("eraser", "ممحاة", tool == InkTool.ERASER) { tool = InkTool.ERASER } }
+            item { ToolButton("nib", "قلم", tool == InkTool.PEN) { toolName = InkTool.PEN.name } }
+            item { ToolButton("marker", "تظليل", tool == InkTool.HIGHLIGHTER) { toolName = InkTool.HIGHLIGHTER.name } }
+            item { ToolButton("eraser", "ممحاة", tool == InkTool.ERASER) { toolName = InkTool.ERASER.name } }
             item { ToolButton("lasso", "قلم بس", penOnly) { penOnly = !penOnly; state.settings.penOnly = penOnly } }
             item { ToolDivider() }
             item { ToolButton("undo", "تراجع", enabled = strokes.isNotEmpty()) { strokes.removeLastOrNull()?.let { redo.add(it); persist() } } }
@@ -128,7 +136,7 @@ fun EditorScreen(state: AppState, note: Note) {
             for (c in PEN_COLORS) {
                 Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(20.dp))
-                        .clickable { shade = c; tool = InkTool.PEN },
+                        .clickable { shadeIndex = PEN_COLORS.indexOf(c); toolName = InkTool.PEN.name },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -146,31 +154,39 @@ fun EditorScreen(state: AppState, note: Note) {
                 Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
                         .background(if (width == w) InkBlack.copy(alpha = 0.07f) else Color.Transparent)
-                        .clickable { width = w },
+                        .clickable { widthIndex = PEN_WIDTHS.indexOf(w); toolName = InkTool.PEN.name },
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size((w + 3).dp).clip(RoundedCornerShape(50)).background(InkBlack)) }
             }
         }
 
         // Tags: the tablet keeps them as small labels above the page.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        // Tags scroll sideways so a long list never pushes the add button off the screen.
+        LazyRow(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            for (t in note.tags) {
+            items(note.tags) { tag ->
                 Box(
-                    Modifier.height(24.dp).clip(RoundedCornerShape(6.dp))
-                        .background(InkBlack.copy(alpha = 0.05f))
-                        .clickable { removingTag = t }
-                        .padding(horizontal = 8.dp),
+                    Modifier.height(48.dp).clickable { removingTag = tag }.padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("#$t", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.6f)) }
+                ) {
+                    Box(
+                        Modifier.height(26.dp).clip(RoundedCornerShape(6.dp))
+                            .background(InkBlack.copy(alpha = 0.05f))
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("#$tag", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.6f)) }
+                }
             }
-            Box(
-                Modifier.size(40.dp).clickable { draftTag = ""; tagDialog = true },
-                contentAlignment = Alignment.Center,
-            ) { InkIcon("page_add", size = 16.dp, alpha = 0.45f) }
+            item {
+                Box(
+                    Modifier.size(48.dp).clickable { draftTag = ""; tagDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) { InkIcon("page_add", size = 16.dp, alpha = 0.45f) }
+            }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
@@ -202,12 +218,17 @@ fun EditorScreen(state: AppState, note: Note) {
             TextLink(if (busy) "..." else "لنص", enabled = !busy && strokes.isNotEmpty()) {
                 busy = true
                 scope.launch {
-                    message = when (val r = recognizer.recognize(strokes.toList())) {
-                        is RecognitionResult.Text -> r.value
-                        RecognitionResult.Empty -> "مفيش كتابة كفاية"
-                        is RecognitionResult.Unavailable -> r.reason
+                    message = try {
+                        when (val r = recognizer.recognize(strokes.toList())) {
+                            is RecognitionResult.Text -> r.value
+                            RecognitionResult.Empty -> "مفيش كتابة كفاية"
+                            is RecognitionResult.Unavailable -> r.reason
+                        }
+                    } catch (t: Throwable) {
+                        t.message ?: "التعرف فشل"
+                    } finally {
+                        busy = false
                     }
-                    busy = false
                 }
             }
         }
@@ -262,22 +283,35 @@ fun EditorScreen(state: AppState, note: Note) {
             onAssistant = { persist(); showTools = false; state.screen = Screen.Assistant(note.id) },
             onExportWord = {
                 showTools = false
-                val file = Docx.export(context, note)
-                if (file != null) {
-                    message = "اتحفظ: ${file.name}"
-                    runCatching { Export.share(context, file) }
-                } else {
-                    message = "التصدير فشل"
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        // Writing the document reads every stroke: keep it off the main thread.
+                        val file = withContext(Dispatchers.IO) { Docx.export(context, note) }
+                        if (file != null) {
+                            message = "اتحفظ: ${file.name}"
+                            runCatching { Export.share(context, file) }
+                        } else {
+                            message = "التصدير فشل"
+                        }
+                        busy = false
+                    }
                 }
             },
             onExport = {
                 showTools = false
-                val file = Export.exportPdf(context, note)
-                if (file != null) {
-                    message = "اتحفظ: ${file.name}"
-                    runCatching { Export.share(context, file) }
-                } else {
-                    message = "التصدير فشل"
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        val file = withContext(Dispatchers.IO) { Export.exportPdf(context, note) }
+                        if (file != null) {
+                            message = "اتحفظ: ${file.name}"
+                            runCatching { Export.share(context, file) }
+                        } else {
+                            message = "التصدير فشل"
+                        }
+                        busy = false
+                    }
                 }
             },
         )

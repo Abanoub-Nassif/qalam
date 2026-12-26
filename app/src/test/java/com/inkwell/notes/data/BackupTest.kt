@@ -275,7 +275,7 @@ class BackupTest {
         assertTrue(File(live, "notes/keep.json").isFile)
         assertEquals("keep", File(live, "notes/keep.json").readText())
         assertFalse(File(live, "notes/a.json").exists())
-        assertFalse(File(live, ".restore-staging").exists())
+        assertFalse(live.listFiles().orEmpty().any { it.name.startsWith(".restore-staging") })
     }
 
     @Test
@@ -283,9 +283,31 @@ class BackupTest {
         val crashed = dir("crashed")
         val old = File(crashed, "notes.restore-old").apply { mkdirs() }
         File(old, "a.json").writeText("a")
+        File(crashed, ".restore-journal").writeText("""{"present":["notes"]}""")
         BackupEngine.recoverInterrupted(crashed)
         assertTrue(File(crashed, "notes/a.json").isFile)
         assertFalse(old.exists())
+        assertFalse(File(crashed, ".restore-journal").exists())
+    }
+
+    @Test
+    fun aKillBetweenTwoFolderSwapsRollsBackBoth() {
+        val crashed = dir("crashed-mid")
+        // notes was already swapped to the new generation; recordings never got there.
+        File(crashed, "notes").mkdirs()
+        File(crashed, "notes/new.json").writeText("""{"id":"new"}""")
+        File(crashed, "notes.restore-old").mkdirs()
+        File(crashed, "notes.restore-old/old.json").writeText("""{"id":"old"}""")
+        File(crashed, "recordings").mkdirs()
+        File(crashed, "recordings/keep.aac").writeBytes(ByteArray(8))
+        File(crashed, ".restore-journal").writeText("""{"present":["notes","recordings"]}""")
+
+        BackupEngine.recoverInterrupted(crashed)
+
+        assertTrue(File(crashed, "notes/old.json").isFile)
+        assertFalse(File(crashed, "notes/new.json").exists())
+        assertTrue(File(crashed, "recordings/keep.aac").isFile)
+        assertFalse(File(crashed, ".restore-journal").exists())
     }
 
     @Test
@@ -371,5 +393,90 @@ class BackupTest {
         val summary = engine.restore(ByteArrayInputStream(zip), preview.fingerprint)
         assertEquals(1, summary.notes)
         assertTrue(File(tmp.root, "fp-live/notes/n1.json").isFile)
+    }
+
+    // ---- the shape of the archive itself ----
+
+    @Test
+    fun rejectsADirectoryEntry() {
+        val zip = rawZip(listOf("notes/" to ByteArray(0)))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun exportStopsAtItsOwnEntryLimit() {
+        val source = dir("too-many")
+        for (i in 1..4) write(source, "notes/n$i.json", """{"id":"n$i"}""")
+        val engine = BackupEngine(source, BackupLimits(maxEntries = 3))
+        assertThrows(BackupException::class.java) { engine.exportTo(ByteArrayOutputStream()) }
+    }
+
+    @Test
+    fun rejectsBrokenJsonEvenWhenTheManifestMatches() {
+        val zip = archiveOf(listOf("notes/a.json" to "{not json".toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAnUpperCasedJsonExtension() {
+        val zip = archiveOf(listOf("notes/a.JSON" to """{"id":"a"}""".toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsADuplicatedManifest() {
+        val manifest = manifestFor(emptyList(), 0)
+        val zip = rawZip(
+            listOf(
+                BackupEngine.MANIFEST to manifest.toByteArray(),
+                BackupEngine.MANIFEST to manifest.toByteArray(),
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAnArchiveFromAnotherFormat() {
+        val manifest = JSONObject().put("app", "Inkwell").put("format", 1).toString()
+        val zip = rawZip(listOf(BackupEngine.MANIFEST to manifest.toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun aSecondOperationIsRefusedWhileOneIsRunning() {
+        val source = dir("busy")
+        write(source, "notes/n1.json", """{"id":"n1"}""")
+        val zip = export(source)
+
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        var first = true
+        val slow = object : java.io.InputStream() {
+            private val inner = ByteArrayInputStream(zip)
+            private fun gate() {
+                if (first) {
+                    first = false
+                    started.countDown()
+                    release.await()
+                }
+            }
+            override fun read(): Int {
+                gate()
+                return inner.read()
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                gate()
+                return inner.read(b, off, len)
+            }
+        }
+
+        val engine = BackupEngine(dir("busy-live"))
+        val worker = Thread { runCatching { engine.restore(slow) } }
+        worker.start()
+        assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertThrows(BackupException::class.java) { engine.inspect(ByteArrayInputStream(zip)) }
+        release.countDown()
+        worker.join(10_000)
+        assertFalse(worker.isAlive)
     }
 }

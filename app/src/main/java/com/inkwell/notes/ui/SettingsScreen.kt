@@ -43,6 +43,7 @@ fun SettingsScreen(state: AppState) {
     var pendingRestore by remember { mutableStateOf<android.net.Uri?>(null) }
     // Reading and checking a backup happens off the main thread: a big file on a slow provider
     // must not freeze the screen.
+    var working by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
@@ -50,7 +51,9 @@ fun SettingsScreen(state: AppState) {
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
             scope.launch {
+                working = true
                 val result = withContext(Dispatchers.IO) { runCatching { Backup.export(context, uri) } }
+                working = false
                 backupMessage = result.fold(
                     { "النسخة اتعملت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة، ${it.bytes / 1024} ك.ب." },
                     { "فشل: ${it.message}" },
@@ -100,12 +103,15 @@ fun SettingsScreen(state: AppState) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillIcon("نسخة احتياطية", "share", enabled = true) {
-                    createBackup.launch(Backup.suggestedName())
+                PillIcon("نسخة احتياطية", "share", enabled = !working) {
+                    if (!working) createBackup.launch(Backup.suggestedName())
                 }
-                PillIcon("استعادة", "undo", enabled = true) {
-                    openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                PillIcon("استعادة", "undo", enabled = !working) {
+                    if (!working) openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                 }
+            }
+            if (working) {
+                Text("بيشتغل…", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.6f))
             }
             backupMessage?.let {
                 Text(it, fontSize = 11.sp, color = InkBlack.copy(alpha = 0.6f))
@@ -165,15 +171,17 @@ fun SettingsScreen(state: AppState) {
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
-                    enabled = preview != null && !checking,
+                    enabled = preview != null && !checking && !working,
                     onClick = {
                         val target = uri
                         val expected = preview?.fingerprint
                         pendingRestore = null
                         scope.launch {
+                            working = true
                             val result = withContext(Dispatchers.IO) {
                                 runCatching { Backup.restore(context, target, expected) }
                             }
+                            working = false
                             // Whatever happened, the disk is the truth: read it back so the app never
                             // shows a state that a failed attempt left behind.
                             state.reload()
