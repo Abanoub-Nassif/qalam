@@ -41,6 +41,8 @@ import com.inkwell.notes.ocr.HandwritingRecognizer
 import com.inkwell.notes.ocr.MlKitHandwritingRecognizer
 import com.inkwell.notes.ocr.RecognitionResult
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.PaddingValues
 
 private val PEN_COLORS = listOf(Color(0xFF14140F), Color(0xFF5A5A52), Color(0xFF9B9B92))
 private val PEN_WIDTHS = listOf(2.6f, 4.4f, 7f)
