@@ -45,16 +45,18 @@ class ReaderStoreTest {
 
     @Test
     fun bookmarksTravelInABackup() {
-        val source = tmp.newFolder("reader-src")
-        ReaderStore(source).add(Bookmark(id = "b9", title = "كتاب", page = 3, note = "هامش"))
+        // The engine works on the app's whole files folder, where the reader folder sits beside
+        // the notes, the recordings and the tasks.
+        val device = tmp.newFolder("device")
+        ReaderStore(File(device, "reader")).add(Bookmark(id = "b9", title = "كتاب", page = 3, note = "هامش"))
 
         val out = java.io.ByteArrayOutputStream()
-        BackupEngine(source).exportTo(out)
+        BackupEngine(device).exportTo(out)
 
-        val other = tmp.newFolder("reader-live")
+        val other = tmp.newFolder("other-device")
         BackupEngine(other).restore(java.io.ByteArrayInputStream(out.toByteArray()))
 
-        val restored = ReaderStore(other).all().single()
+        val restored = ReaderStore(File(other, "reader")).all().single()
         assertEquals("b9", restored.id)
         assertEquals("هامش", restored.note)
     }
