@@ -105,6 +105,13 @@ fun EditorScreen(state: AppState, note: Note) {
     var editingText by remember { mutableStateOf<NoteText?>(null) }
     var draftText by remember { mutableStateOf("") }
 
+
+    fun persist() {
+        page.strokes.clear()
+        page.strokes.addAll(strokes)
+        state.saveNote(note)
+    }
+
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val saved = state.saveImage(uri)
@@ -116,12 +123,6 @@ fun EditorScreen(state: AppState, note: Note) {
                 message = "الصورة اتضافت — اسحبها مكان ما تحب"
             }
         }
-    }
-
-    fun persist() {
-        page.strokes.clear()
-        page.strokes.addAll(strokes)
-        state.saveNote(note)
     }
 
     Column(Modifier.fillMaxSize().background(Paper)) {

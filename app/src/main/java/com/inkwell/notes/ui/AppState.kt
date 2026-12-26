@@ -1,7 +1,6 @@
 package com.inkwell.notes.ui
 
 import android.content.Context
-import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf

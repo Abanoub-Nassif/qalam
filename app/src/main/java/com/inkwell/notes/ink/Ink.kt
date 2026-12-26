@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -71,21 +72,18 @@ class InkStroke(
             when (shape) {
                 InkShape.LINE -> return Ribbon.ribbon(listOf(a, b))
                 InkShape.RECT -> {
+                    // Even-odd turns the inner rectangle into a hole, so the shape is an outline.
+                    path.fillType = PathFillType.EvenOdd
                     path.addRect(Rect(left, top, right, bottom))
                     if (width * 2 < right - left && width * 2 < bottom - top) {
-                        path.addRect(
-                            Rect(left + width, top + width, right - width, bottom - width),
-                            androidx.compose.ui.graphics.Path.Direction.CounterClockwise,
-                        )
+                        path.addRect(Rect(left + width, top + width, right - width, bottom - width))
                     }
                 }
                 InkShape.OVAL -> {
+                    path.fillType = PathFillType.EvenOdd
                     path.addOval(Rect(left, top, right, bottom))
                     if (width * 2 < right - left && width * 2 < bottom - top) {
-                        path.addOval(
-                            Rect(left + width, top + width, right - width, bottom - width),
-                            androidx.compose.ui.graphics.Path.Direction.CounterClockwise,
-                        )
+                        path.addOval(Rect(left + width, top + width, right - width, bottom - width))
                     }
                 }
             }
