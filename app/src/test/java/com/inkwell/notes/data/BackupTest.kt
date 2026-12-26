@@ -1,0 +1,299 @@
+package com.inkwell.notes.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.CRC32
+
+class BackupTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private fun dir(name: String = "files"): File = tmp.newFolder(name)
+
+    private fun write(dir: File, path: String, text: String = "x") = writeBytes(dir, path, text.toByteArray())
+
+    private fun writeBytes(dir: File, path: String, bytes: ByteArray) {
+        val file = File(dir, path)
+        file.parentFile?.mkdirs()
+        file.writeBytes(bytes)
+    }
+
+    private fun export(dir: File): ByteArray {
+        val out = ByteArrayOutputStream()
+        BackupEngine(dir).exportTo(out)
+        return out.toByteArray()
+    }
+
+    // ---- a hand-built zip, so a test can name entries the writer would never produce ----
+
+    private fun ByteArrayOutputStream.le16(value: Int) {
+        write(value and 0xFF)
+        write((value ushr 8) and 0xFF)
+    }
+
+    private fun ByteArrayOutputStream.le32(value: Long) {
+        write((value and 0xFF).toInt())
+        write(((value ushr 8) and 0xFF).toInt())
+        write(((value ushr 16) and 0xFF).toInt())
+        write(((value ushr 24) and 0xFF).toInt())
+    }
+
+    private fun rawZip(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val body = ByteArrayOutputStream()
+        val central = ByteArrayOutputStream()
+        for ((name, data) in entries) {
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            val crc = CRC32().apply { update(data) }.value
+            val offset = body.size().toLong()
+            body.le32(0x04034b50)
+            body.le16(20); body.le16(0); body.le16(0); body.le16(0); body.le16(0)
+            body.le32(crc); body.le32(data.size.toLong()); body.le32(data.size.toLong())
+            body.le16(nameBytes.size); body.le16(0)
+            body.write(nameBytes)
+            body.write(data)
+
+            central.le32(0x02014b50)
+            central.le16(20); central.le16(20); central.le16(0); central.le16(0)
+            central.le16(0); central.le16(0)
+            central.le32(crc); central.le32(data.size.toLong()); central.le32(data.size.toLong())
+            central.le16(nameBytes.size); central.le16(0); central.le16(0)
+            central.le16(0); central.le16(0); central.le32(0)
+            central.le32(offset)
+            central.write(nameBytes)
+        }
+        val directory = central.toByteArray()
+        val end = ByteArrayOutputStream()
+        end.le32(0x06054b50); end.le16(0); end.le16(0)
+        end.le16(entries.size); end.le16(entries.size)
+        end.le32(directory.size.toLong()); end.le32(body.size().toLong()); end.le16(0)
+        body.write(directory)
+        body.write(end.toByteArray())
+        return body.toByteArray()
+    }
+
+    private fun sha256Of(bytes: ByteArray): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun manifestFor(entries: List<Triple<String, ByteArray, String>>, total: Long): String {
+        val files = JSONArray()
+        for ((path, bytes, sha) in entries) {
+            files.put(JSONObject().put("path", path).put("size", bytes.size).put("sha256", sha))
+        }
+        return JSONObject()
+            .put("app", "Inkwell")
+            .put("format", 2)
+            .put("totalBytes", total)
+            .put("files", files)
+            .toString()
+    }
+
+    // ---- the honest path ----
+
+    @Test
+    fun exportThenRestoreRoundTrips() {
+        val source = dir("source")
+        write(source, "notes/n1.json", """{"id":"n1"}""")
+        writeBytes(source, "recordings/11111111-2222-3333-4444-555555555555.aac", ByteArray(500) { 7 })
+        write(source, "tasks/t1.json", "[]")
+        val zip = export(source)
+
+        val other = dir("other-device")
+        val summary = BackupEngine(other).restore(ByteArrayInputStream(zip))
+
+        assertEquals(1, summary.notes)
+        assertEquals(1, summary.recordings)
+        assertEquals(1, summary.tasks)
+        assertTrue(File(other, "notes/n1.json").isFile)
+        assertTrue(File(other, "recordings/11111111-2222-3333-4444-555555555555.aac").isFile)
+        assertTrue(File(other, "tasks/t1.json").isFile)
+    }
+
+    @Test
+    fun inspectReportsWhatTheRestoreWouldDo() {
+        val source = dir("source2")
+        write(source, "notes/new.json")
+        val zip = export(source)
+
+        val live = dir("live2")
+        write(live, "notes/old.json")
+        write(live, "notes/older.json")
+
+        val preview = BackupEngine(live).inspect(ByteArrayInputStream(zip))
+        assertEquals(1, preview.notes)
+        assertEquals(2, preview.currentNotes)
+        assertEquals(2, preview.removed)
+    }
+
+    @Test
+    fun restoreReplacesInsteadOfMerging() {
+        val source = dir("source3")
+        write(source, "notes/new.json")
+        val zip = export(source)
+
+        val live = dir("live3")
+        write(live, "notes/old.json")
+        BackupEngine(live).restore(ByteArrayInputStream(zip))
+
+        assertFalse(File(live, "notes/old.json").exists())
+        assertTrue(File(live, "notes/new.json").isFile)
+    }
+
+    // ---- crafted archives ----
+
+    @Test
+    fun rejectsPathsThatClimbOutOfTheBackup() {
+        val bad = listOf(
+            "notes/../evil.json",
+            "notes/../../evil.json",
+            "/etc/passwd",
+            "notes/..",
+            "notes/a/b.json",
+            "notes\\..\\evil.json",
+            "../notes/a.json",
+        )
+        bad.forEachIndexed { index, name ->
+            val payload = "x".toByteArray()
+            val manifest = manifestFor(listOf(Triple(name, payload, sha256Of(payload))), payload.size.toLong())
+            val zip = rawZip(listOf(name to payload, BackupEngine.MANIFEST to manifest.toByteArray()))
+            val target = dir("target-$index")
+            assertThrows("accepted $name", BackupException::class.java) {
+                BackupEngine(target).restore(ByteArrayInputStream(zip))
+            }
+            assertEquals("wrote something for $name", 0, target.listFiles().orEmpty().size)
+            assertFalse(File(tmp.root, "evil.json").exists())
+        }
+    }
+
+    @Test
+    fun rejectsDuplicateEntries() {
+        val payload = "x".toByteArray()
+        val manifest = manifestFor(listOf(Triple("notes/a.json", payload, sha256Of(payload))), payload.size.toLong())
+        val zip = rawZip(
+            listOf(
+                "notes/a.json" to payload,
+                "notes/a.json" to payload,
+                BackupEngine.MANIFEST to manifest.toByteArray(),
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsContentThatDoesNotMatchTheManifest() {
+        val payload = "hello".toByteArray()
+        val manifest = JSONObject()
+            .put("app", "Inkwell")
+            .put("format", 2)
+            .put("totalBytes", payload.size)
+            .put(
+                "files",
+                JSONArray().put(
+                    JSONObject()
+                        .put("path", "notes/a.json")
+                        .put("size", payload.size)
+                        .put("sha256", "0".repeat(64))
+                )
+            )
+            .toString()
+        val zip = rawZip(listOf("notes/a.json" to payload, BackupEngine.MANIFEST to manifest.toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAnArchiveWithNoManifest() {
+        val zip = rawZip(listOf("notes/a.json" to "x".toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsGarbage() {
+        val zip = ByteArray(512) { 3 }
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    // ---- caps ----
+
+    @Test
+    fun rejectsTooManyEntries() {
+        val source = dir("many")
+        write(source, "notes/a.json")
+        write(source, "notes/b.json")
+        write(source, "notes/c.json")
+        val zip = export(source)
+        val engine = BackupEngine(dir("capped"), BackupLimits(maxEntries = 2))
+        assertThrows(BackupException::class.java) { engine.inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAnEntryOverTheSizeCap() {
+        val source = dir("big")
+        writeBytes(source, "notes/big.json", ByteArray(4096))
+        val zip = export(source)
+        val engine = BackupEngine(dir("small"), BackupLimits(maxEntryBytes = 1024))
+        assertThrows(BackupException::class.java) { engine.inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAnArchiveOverTheTotalCap() {
+        val source = dir("total")
+        writeBytes(source, "notes/a.json", ByteArray(4096))
+        val zip = export(source)
+        val engine = BackupEngine(dir("tight"), BackupLimits(maxTotalBytes = 1024))
+        assertThrows(BackupException::class.java) { engine.inspect(ByteArrayInputStream(zip)) }
+    }
+
+    // ---- failure leaves the device alone ----
+
+    @Test
+    fun aRestoreThatFailsHalfwayChangesNothing() {
+        val source = dir("half")
+        write(source, "notes/a.json", "a")
+        writeBytes(source, "notes/big.json", ByteArray(4096))
+        val zip = export(source)
+
+        val live = dir("live-half")
+        write(live, "notes/keep.json", "keep")
+        val engine = BackupEngine(live, BackupLimits(maxEntryBytes = 1024))
+
+        assertThrows(BackupException::class.java) { engine.restore(ByteArrayInputStream(zip)) }
+        assertTrue(File(live, "notes/keep.json").isFile)
+        assertEquals("keep", File(live, "notes/keep.json").readText())
+        assertFalse(File(live, "notes/a.json").exists())
+        assertFalse(File(live, ".restore-staging").exists())
+    }
+
+    @Test
+    fun recoverPutsBackAFolderLeftByAnInterruptedSwap() {
+        val crashed = dir("crashed")
+        val old = File(crashed, "notes.restore-old").apply { mkdirs() }
+        File(old, "a.json").writeText("a")
+        BackupEngine.recoverInterrupted(crashed)
+        assertTrue(File(crashed, "notes/a.json").isFile)
+        assertFalse(old.exists())
+    }
+
+    @Test
+    fun recoverDropsTheOldCopyWhenTheNewOneIsInPlace() {
+        val crashed = dir("crashed2")
+        File(crashed, "notes").mkdirs()
+        File(crashed, "notes/a.json").writeText("new")
+        val old = File(crashed, "notes.restore-old").apply { mkdirs() }
+        File(old, "a.json").writeText("old")
+        BackupEngine.recoverInterrupted(crashed)
+        assertEquals("new", File(crashed, "notes/a.json").readText())
+        assertFalse(old.exists())
+    }
+}

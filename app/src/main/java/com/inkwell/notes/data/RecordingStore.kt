@@ -8,16 +8,38 @@ class RecordingStore(private val dir: File) {
 
     private val index = File(dir, "recordings.json")
 
+    private companion object {
+        val AUDIO_SUFFIXES = listOf("aac", "m4a", "3gp")
+    }
+
     init {
         if (!dir.exists()) dir.mkdirs()
     }
 
+    /** Everything in the index, with each path rebuilt against this store's folder. */
     fun all(): List<Recording> =
-        if (!index.exists()) emptyList() else RecordingCodec.fromJson(index.readText())
+        if (!index.exists()) emptyList() else RecordingCodec.fromJson(index.readText()).map {
+            it.copy(path = resolve(it).absolutePath)
+        }
+
+    /** The audio for a recording on this device: the named file, else the id with a known suffix. */
+    private fun resolve(recording: Recording): File {
+        if (!RecordingCodec.isSafeId(recording.id)) return File(dir, "unsafe-recording")
+        val direct = if (File(recording.path).isAbsolute) File(recording.path) else File(dir, recording.path)
+        if (direct.isFile) return direct
+        for (suffix in AUDIO_SUFFIXES) {
+            val candidate = File(dir, "${recording.id}.$suffix")
+            if (candidate.isFile) return candidate
+        }
+        return File(dir, "${recording.id}.aac")
+    }
 
     fun forNote(noteId: String): List<Recording> = all().filter { it.noteId == noteId }
 
     fun newFile(recordingId: String): File = File(dir, "$recordingId.m4a")
+
+    /** Where a recording's audio lives, whether or not it exists yet. */
+    fun fileFor(recording: Recording): File = resolve(recording)
 
     fun save(recording: Recording) {
         val list = all().filterNot { it.id == recording.id } + recording
@@ -85,7 +107,7 @@ class RecordingStore(private val dir: File) {
     }
 
     fun delete(recording: Recording) {
-        File(recording.path).delete()
+        resolve(recording).delete()
         index.writeText(RecordingCodec.toJson(all().filterNot { it.id == recording.id }))
     }
 }

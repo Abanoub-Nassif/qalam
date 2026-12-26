@@ -105,6 +105,8 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 
     testImplementation("junit:junit:4.13.2")
+    // The backup tests run on the JVM, where android.jar's org.json is only a stub.
+    testImplementation("org.json:json:20240303")
 
     // On-device handwriting recognition. Closed source, Google ML Kit (see README).
     implementation("com.google.mlkit:digital-ink-recognition:18.1.0")

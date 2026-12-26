@@ -113,30 +113,46 @@ fun SettingsScreen(state: AppState) {
     }
 
     pendingRestore?.let { uri ->
-        val preview = remember(uri) { runCatching { Backup.inspect(context, uri) }.getOrNull() }
+        val checked = remember(uri) { runCatching { Backup.inspect(context, uri) } }
+        val preview = checked.getOrNull()
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { pendingRestore = null },
-            title = { Text("استعادة نسخة", fontSize = 16.sp) },
+            title = { Text(if (preview == null) "الملف مش صالح" else "استعادة نسخة", fontSize = 16.sp) },
             text = {
                 Text(
-                    if (preview == null) "مش قادر أقرا الملف ده."
-                    else "الملف فيه ${preview.notes} ملاحظة و${preview.recordings} تسجيل و${preview.tasks} مهمة.\n\nالاستعادة بتحط الملفات دي مكان اللي موجود دلوقتي. أي ملاحظة بنفس الاسم هتتغيّر.",
+                    if (preview == null) {
+                        val why = checked.exceptionOrNull()?.message ?: "مش قادر أقرا الملف ده"
+                        "$why\n\nالاستعادة مقفولة لحد ما تختار نسخة سليمة."
+                    } else {
+                        val lines = mutableListOf(
+                            "النسخة فيها ${preview.notes} ملاحظة و${preview.recordings} تسجيل و${preview.tasks} مهمة.",
+                            "دلوقتي عندك ${preview.currentNotes} ملاحظة و${preview.currentRecordings} تسجيل و${preview.currentTasks} مهمة.",
+                        )
+                        if (preview.removed > 0) {
+                            lines += "${preview.removed} ملف موجود عندك مش في النسخة وهيتشال."
+                        }
+                        lines += "الاستعادة بتستبدل اللي عندك باللي في النسخة بالظبط، مش بتضيف عليه."
+                        lines.joinToString("\n\n")
+                    },
                     fontSize = 13.sp,
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    val target = uri
-                    pendingRestore = null
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) { runCatching { Backup.restore(context, target) } }
-                        result.onSuccess { state.reload() }
-                        backupMessage = result.fold(
-                            { "اترجعت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة." },
-                            { "فشلت الاستعادة: ${it.message}" },
-                        )
-                    }
-                }) { Text("استعيد") }
+                androidx.compose.material3.TextButton(
+                    enabled = preview != null,
+                    onClick = {
+                        val target = uri
+                        pendingRestore = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { Backup.restore(context, target) } }
+                            result.onSuccess { state.reload() }
+                            backupMessage = result.fold(
+                                { "اترجعت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة." },
+                                { "فشلت الاستعادة: ${it.message}" },
+                            )
+                        }
+                    },
+                ) { Text("استعيد") }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { pendingRestore = null }) { Text("بلاش") }

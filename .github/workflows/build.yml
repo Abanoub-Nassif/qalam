@@ -53,6 +53,21 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --tests 'com.inkwell.notes.data.*' --no-daemon --stacktrace 2>&1 | tee /tmp/unit.log
+
+      - name: Unit test failures
+        if: failure()
+        run: |
+          {
+            echo '### Unit tests'
+            echo '```'
+            grep -E "^e: |error:|FAILED|What went wrong|> Task .* FAILED|Caused by|tests completed" /tmp/unit.log 2>/dev/null | head -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Render every screen at 360x800dp
         run: |
           set -o pipefail
