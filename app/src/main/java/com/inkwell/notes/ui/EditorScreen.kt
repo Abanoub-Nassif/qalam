@@ -91,6 +91,11 @@ fun EditorScreen(state: AppState, note: Note) {
             )
             Text("${pageIndex + 1}/${note.pages.size}", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f),
                 modifier = Modifier.padding(horizontal = 4.dp))
+            // The tablet keeps its secondary actions as plain icons at the end of the same bar.
+            ToolButton("mic", null, width = 34.dp) { persist(); state.screen = Screen.Recorder(note.id) }
+            ToolButton("people", null, width = 34.dp) { persist(); state.screen = Screen.MinutesView(note.id) }
+            ToolButton("sparkle", null, width = 34.dp) { persist(); state.screen = Screen.Assistant(note.id) }
+            ToolButton("settings", null, width = 34.dp) { showTools = true }
         }
 
         // The tablet's tool row: thin icons with their names underneath, grouped by hairlines.
@@ -107,12 +112,6 @@ fun EditorScreen(state: AppState, note: Note) {
             item { ToolDivider() }
             item { ToolButton("undo", "تراجع", enabled = strokes.isNotEmpty()) { strokes.removeLastOrNull()?.let { redo.add(it); persist() } } }
             item { ToolButton("redo", "إعادة", enabled = redo.isNotEmpty()) { redo.removeLastOrNull()?.let { strokes.add(it); persist() } } }
-            item { ToolDivider() }
-            item { ToolButton("mic", "تسجيل") { persist(); state.screen = Screen.Recorder(note.id) } }
-            item { ToolButton("people", "محضر") { persist(); state.screen = Screen.MinutesView(note.id) } }
-            item { ToolButton("sparkle", "مساعد") { persist(); state.screen = Screen.Assistant(note.id) } }
-            item { ToolDivider() }
-            item { ToolButton("settings", "أدوات") { showTools = true } }
         }
 
         // Pen colours and widths sit under the tools, like the tablet's ink strip.
