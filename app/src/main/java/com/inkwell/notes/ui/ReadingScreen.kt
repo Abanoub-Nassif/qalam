@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import org.readium.r2.shared.publication.Publication
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 
@@ -44,7 +47,10 @@ fun ReadingScreen(state: AppState) {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var text by remember { mutableStateOf<String?>(null) }
     var pdfUri by remember { mutableStateOf<Uri?>(null) }
-    val fontSp = state.settings.readingFontSp
+    var publication by remember { mutableStateOf<Publication?>(null) }
+    var epubError by remember { mutableStateOf<String?>(null) }
+    var fontSp by remember { mutableStateOf(state.settings.readingFontSp) }
+    val scope = rememberCoroutineScope()
 
     fun renderPage(uri: Uri, page: Int) {
         runCatching {
@@ -77,7 +83,18 @@ fun ReadingScreen(state: AppState) {
             title = uri.lastPathSegment.orEmpty().substringAfterLast('/')
             bitmap = null
             pages = 0
-            text = runCatching { readEpubText(context, uri) }.getOrElse { "مش قادر أقرا الملف: ${it.message}" }
+            text = null
+            publication = null
+            epubError = null
+            scope.launch {
+                Epub.open(context, uri)
+                    .onSuccess { publication = it }
+                    .onFailure {
+                        epubError = it.message ?: "مش قادر أفتح الكتاب"
+                        // Fall back to plain text rather than a dead screen.
+                        text = runCatching { readEpubText(context, uri) }.getOrNull()
+                    }
+            }
         }
     }
 
@@ -95,7 +112,27 @@ fun ReadingScreen(state: AppState) {
 
         val bmp = bitmap
         val body = text
-        if (bmp != null) {
+        val book = publication
+        if (book != null) {
+            Column(Modifier.fillMaxSize()) {
+                EpubView(book, fontSp, Modifier.weight(1f).fillMaxWidth())
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TextLink("أصغر", enabled = fontSp > 12) {
+                        fontSp = (fontSp - 2).coerceAtLeast(12)
+                        state.settings.readingFontSp = fontSp
+                    }
+                    Text("حجم الخط $fontSp", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f))
+                    TextLink("أكبر", enabled = fontSp < 36) {
+                        fontSp = (fontSp + 2).coerceAtMost(36)
+                        state.settings.readingFontSp = fontSp
+                    }
+                }
+            }
+        } else if (bmp != null) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
                     Image(bitmap = bmp.asImageBitmap(), contentDescription = "صفحة", modifier = Modifier.fillMaxWidth())
@@ -121,7 +158,7 @@ fun ReadingScreen(state: AppState) {
                 Text(body, fontSize = fontSp.sp, color = InkBlack, lineHeight = (fontSp + 8).sp)
             }
         } else {
-            EmptyState("افتح ملف PDF أو ePub من فوق. حجم الخط من الإعدادات ($fontSp).")
+            EmptyState(epubError ?: "افتح ملف PDF أو ePub من فوق. حجم الخط من الإعدادات ($fontSp).")
         }
     }
 }
