@@ -42,6 +42,22 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Render every screen at 360x800dp
+        run: gradle :app:recordPaparazziDebug --no-daemon
+
+      - name: Publish the rendered screens
+        if: always()
+        run: |
+          set -e
+          SRC="$GITHUB_WORKSPACE/app/src/test/snapshots/images"
+          if [ ! -d "$SRC" ]; then echo "no screenshots produced"; exit 0; fi
+          rm -rf /tmp/shots && mkdir -p /tmp/shots && cp "$SRC"/*.png /tmp/shots/
+          cd /tmp/shots
+          git init -q
+          git -c user.email=ci@local -c user.name=ci add -A
+          git -c user.email=ci@local -c user.name=ci commit -qm "screens $(date -u +%H%M%S)"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:shots
+
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
