@@ -97,3 +97,11 @@ The fix, and the reason the ribbon exists, is documented in `InkStroke`.
 3. Palm rejection while a stylus is in use.
 4. Recording with a live waveform, then transcript and minutes.
 5. Low-latency front-buffered ink (`androidx.graphics.lowlatency`) on Android 10+.
+
+## Signing
+
+Every build is signed with `keystore/inkwell.p12` (alias `inkwell`), so a new APK installs over the
+previous one instead of asking for an uninstall. That key is a **self-signed test key committed on
+purpose** to a public repository: anyone can build an APK this phone will accept as an update.
+Keep the app's updates coming from this repository's releases, and move to a private Play signing
+key before publishing anywhere else.

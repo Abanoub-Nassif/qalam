@@ -23,8 +23,23 @@ android {
         }
     }
 
+    signingConfigs {
+        // One key for every build, kept in the repo so each release installs over the last one.
+        // It is a self-signed test key, not a Play key: see README before publishing anywhere.
+        create("inkwell") {
+            storeFile = rootProject.file("keystore/inkwell.p12")
+            storePassword = "inkwell-signing"
+            keyAlias = "inkwell"
+            keyPassword = "inkwell-signing"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("inkwell")
+        }
         release {
+            signingConfig = signingConfigs.getByName("inkwell")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
