@@ -176,7 +176,7 @@ private fun NoteCard(note: Note, hasRecording: Boolean, onClick: () -> Unit, onD
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp)).background(InkBlack.copy(alpha = 0.08f))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) { Text("🎙 مسجّل", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.6f)) }
+                    ) { Text("مسجّل", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.6f)) }
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
