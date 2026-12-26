@@ -27,14 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private data class NavItem(val label: String, val screen: Screen)
+private data class NavItem(val label: String, val screen: Screen, val icon: String)
 
 private val NAV = listOf(
-    NavItem("ملاحظات", Screen.Home),
-    NavItem("الجدول", Screen.Schedule),
-    NavItem("قراءة", Screen.Reading),
-    NavItem("قوالب", Screen.Templates),
-    NavItem("إعدادات", Screen.SettingsScreen),
+    NavItem("ملاحظات", Screen.Home, "notes"),
+    NavItem("الجدول", Screen.Schedule, "calendar"),
+    NavItem("قراءة", Screen.Reading, "book"),
+    NavItem("قوالب", Screen.Templates, "pages"),
+    NavItem("إعدادات", Screen.SettingsScreen, "settings"),
 )
 
 @Composable
@@ -106,7 +106,10 @@ private fun NavRail(state: AppState) {
                     .clickable { state.screen = item.screen },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(item.label, fontSize = 12.sp, color = InkBlack.copy(alpha = if (selected) 0.9f else 0.55f))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    InkIcon(item.icon, size = 22.dp, alpha = if (selected) 0.95f else 0.5f)
+                    Text(item.label, fontSize = 11.sp, color = InkBlack.copy(alpha = if (selected) 0.9f else 0.55f))
+                }
             }
         }
     }
@@ -125,7 +128,10 @@ private fun BottomBar(state: AppState) {
                 Modifier.weight(1f).fillMaxHeight().clickable { state.screen = item.screen },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(item.label, fontSize = 11.sp, color = InkBlack.copy(alpha = if (selected) 0.95f else 0.45f))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    InkIcon(item.icon, size = 22.dp, alpha = if (selected) 0.95f else 0.45f)
+                    Text(item.label, fontSize = 10.sp, color = InkBlack.copy(alpha = if (selected) 0.95f else 0.45f))
+                }
             }
         }
     }

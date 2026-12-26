@@ -81,7 +81,7 @@ fun HomeScreen(state: AppState) {
             for (f in state.folders().take(3)) {
                 Chip(f, state.folder == f) { state.folder = f }
             }
-            Chip("+ فولدر", false) { showFolderDialog = true }
+            ChipIcon("فولدر", "page_add", false) { showFolderDialog = true }
         }
 
         if (visible.isEmpty()) {

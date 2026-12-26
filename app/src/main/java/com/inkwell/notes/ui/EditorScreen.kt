@@ -87,7 +87,7 @@ fun EditorScreen(state: AppState, note: Note) {
             )
             Text("${pageIndex + 1}/${note.pages.size}", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f),
                 modifier = Modifier.padding(horizontal = 4.dp))
-            TextLink("أدوات") { showTools = true }
+            IconLink("settings", label = "أدوات") { showTools = true }
         }
 
         Row(
@@ -95,9 +95,9 @@ fun EditorScreen(state: AppState, note: Note) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Chip("قلم", tool == InkTool.PEN) { tool = InkTool.PEN }
-            Chip("تظليل", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER }
-            Chip("ممحاة", tool == InkTool.ERASER) { tool = InkTool.ERASER }
+            ChipIcon("قلم", "nib", tool == InkTool.PEN) { tool = InkTool.PEN }
+            ChipIcon("تظليل", "marker", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER }
+            ChipIcon("ممحاة", "eraser", tool == InkTool.ERASER) { tool = InkTool.ERASER }
             Box(Modifier.size(4.dp))
             for (c in PEN_COLORS) {
                 Box(
@@ -115,10 +115,10 @@ fun EditorScreen(state: AppState, note: Note) {
                 ) { Box(Modifier.size((w + 3).dp).clip(RoundedCornerShape(50)).background(InkBlack)) }
             }
             Box(Modifier.weight(1f))
-            TextLink("تراجع", enabled = strokes.isNotEmpty()) {
+            IconLink("undo", enabled = strokes.isNotEmpty()) {
                 strokes.removeLastOrNull()?.let { redo.add(it); persist() }
             }
-            TextLink("إعادة", enabled = redo.isNotEmpty()) {
+            IconLink("redo", enabled = redo.isNotEmpty()) {
                 redo.removeLastOrNull()?.let { strokes.add(it); persist() }
             }
         }
@@ -250,19 +250,19 @@ private fun ToolsSheet(
                 Text("العلامة", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("عادي", note.marker == NoteMarker.NONE) { onMarker(NoteMarker.NONE) }
-                    Chip("عنوان", note.marker == NoteMarker.HEADING) { onMarker(NoteMarker.HEADING) }
-                    Chip("مهمة", note.marker == NoteMarker.TASK) { onMarker(NoteMarker.TASK) }
-                    Chip("نجمة", note.marker == NoteMarker.STAR) { onMarker(NoteMarker.STAR) }
+                    ChipIcon("عنوان", "title", note.marker == NoteMarker.HEADING) { onMarker(NoteMarker.HEADING) }
+                    ChipIcon("مهمة", "check", note.marker == NoteMarker.TASK) { onMarker(NoteMarker.TASK) }
+                    ChipIcon("نجمة", "star", note.marker == NoteMarker.STAR) { onMarker(NoteMarker.STAR) }
                 }
                 Text("الأدوات", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("تسجيل", false, onRecord)
-                    Chip("محضر", false, onMinutes)
-                    Chip("مساعد", false, onAssistant)
+                    ChipIcon("تسجيل", "mic", false, onRecord)
+                    ChipIcon("محضر", "people", false, onMinutes)
+                    ChipIcon("مساعد", "sparkle", false, onAssistant)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("تصدير PDF", false, onExport)
-                    Chip("تصدير Word", false, onExportWord)
+                    ChipIcon("PDF", "pdf", false, onExport)
+                    ChipIcon("Word", "word", false, onExportWord)
                 }
             }
         },

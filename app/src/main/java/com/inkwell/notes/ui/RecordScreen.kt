@@ -222,9 +222,9 @@ fun RecordScreen(state: AppState, note: Note) {
                             Text(formatDate(r.createdAt), fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f))
                             if (r.transcript != null) Text("متفّرغ", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.5f))
                         }
-                        TextLink(if (playing == r.id) "إيقاف" else "تشغيل") { play(r) }
-                        TextLink("تفريغ") { transcribe(r) }
-                        TextLink("حذف") { state.deleteRecording(r) }
+                        IconLink(if (playing == r.id) "pause" else "play", label = if (playing == r.id) "إيقاف" else "تشغيل") { play(r) }
+                        IconLink("sparkle", label = "تفريغ") { transcribe(r) }
+                        IconLink("trash", label = "حذف") { state.deleteRecording(r) }
                     }
                 }
             }

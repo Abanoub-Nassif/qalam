@@ -104,8 +104,8 @@ fun ReadingScreen(state: AppState) {
             subtitle = title.ifBlank { "افتح PDF أو ePub" },
             actions = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PillButton("PDF") { pdfPicker.launch("application/pdf") }
-                    PillButton("ePub") { epubPicker.launch("application/epub+zip") }
+                    PillIcon("PDF", "pdf") { pdfPicker.launch("application/pdf") }
+                    PillIcon("ePub", "book") { epubPicker.launch("application/epub+zip") }
                 }
             },
         )
