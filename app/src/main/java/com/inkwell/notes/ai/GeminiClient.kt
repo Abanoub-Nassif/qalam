@@ -15,6 +15,14 @@ import org.json.JSONObject
 /**
  * Gemini over plain REST. No SDK, no key in the repo: the key is read from Settings on the device.
  */
+private fun mimeFor(name: String): String = when {
+    name.endsWith(".aac", true) -> "audio/aac"
+    name.endsWith(".wav", true) -> "audio/wav"
+    name.endsWith(".mp3", true) -> "audio/mp3"
+    name.endsWith(".ogg", true) -> "audio/ogg"
+    else -> "audio/mp4"
+}
+
 class GeminiClient(private val settings: Settings) {
 
     class Failure(message: String) : Exception(message)
