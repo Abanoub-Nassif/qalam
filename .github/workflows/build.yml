@@ -53,7 +53,7 @@ jobs:
       - name: Unit tests
         run: |
           set -o pipefail
-          gradle :app:testDebugUnitTest --tests 'com.inkwell.notes.data.*' --no-daemon --stacktrace 2>&1 | tee /tmp/unit.log
+          gradle :app:testDebugUnitTest --tests 'com.inkwell.notes.data.*' --tests 'com.inkwell.notes.ink.*' --no-daemon --stacktrace 2>&1 | tee /tmp/unit.log
 
       - name: Unit test failures
         if: failure()

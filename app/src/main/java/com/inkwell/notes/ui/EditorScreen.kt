@@ -71,6 +71,7 @@ fun EditorScreen(state: AppState, note: Note) {
     var penOnly by remember { mutableStateOf(state.settings.penOnly) }
     var tagDialog by remember { mutableStateOf(false) }
     var removingTag by remember { mutableStateOf<String?>(null) }
+    var selection by remember(note.id, pageIndex) { mutableStateOf<List<InkStroke>>(emptyList()) }
     var draftTag by remember { mutableStateOf("") }
     var shadeIndex by rememberSaveable { mutableStateOf(0) }
     val shade = PEN_COLORS[shadeIndex.coerceIn(0, PEN_COLORS.lastIndex)]
@@ -118,10 +119,16 @@ fun EditorScreen(state: AppState, note: Note) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { ToolButton("nib", "قلم", tool == InkTool.PEN) { toolName = InkTool.PEN.name } }
-            item { ToolButton("marker", "تظليل", tool == InkTool.HIGHLIGHTER) { toolName = InkTool.HIGHLIGHTER.name } }
-            item { ToolButton("eraser", "ممحاة", tool == InkTool.ERASER) { toolName = InkTool.ERASER.name } }
-            item { ToolButton("lasso", "قلم بس", penOnly) { penOnly = !penOnly; state.settings.penOnly = penOnly } }
+            item { ToolButton("nib", "قلم", tool == InkTool.PEN) { toolName = InkTool.PEN.name; selection = emptyList() } }
+            item { ToolButton("marker", "تظليل", tool == InkTool.HIGHLIGHTER) { toolName = InkTool.HIGHLIGHTER.name; selection = emptyList() } }
+            item { ToolButton("eraser", "ممحاة", tool == InkTool.ERASER) { toolName = InkTool.ERASER.name; selection = emptyList() } }
+            item {
+                ToolButton("lasso", "تحديد", tool == InkTool.LASSO) {
+                    toolName = InkTool.LASSO.name
+                    selection = emptyList()
+                }
+            }
+            item { ToolButton("check", "قلم بس", penOnly) { penOnly = !penOnly; state.settings.penOnly = penOnly } }
             item { ToolDivider() }
             item { ToolButton("undo", "تراجع", enabled = strokes.isNotEmpty()) { strokes.removeLastOrNull()?.let { redo.add(it); persist() } } }
             item { ToolButton("redo", "إعادة", enabled = redo.isNotEmpty()) { redo.removeLastOrNull()?.let { strokes.add(it); persist() } } }
@@ -189,6 +196,22 @@ fun EditorScreen(state: AppState, note: Note) {
             }
         }
 
+        if (selection.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("محدد: ${selection.size}", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.6f))
+                TextLink("شيل") {
+                    strokes.removeAll(selection.toSet())
+                    selection = emptyList()
+                    persist()
+                }
+                TextLink("بلاش") { selection = emptyList() }
+            }
+        }
+
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
             PaperBackground(note.paper)
             InkCanvas(
@@ -196,8 +219,11 @@ fun EditorScreen(state: AppState, note: Note) {
                 tool = tool,
                 color = shade,
                 baseWidth = width,
-                onStrokeDone = { stroke -> strokes.add(stroke); redo.clear(); persist() },
+                onStrokeDone = { stroke -> strokes.add(stroke); redo.clear(); selection = emptyList(); persist() },
                 penOnly = penOnly,
+                selection = selection,
+                onSelectionChange = { selection = it },
+                onSelectionMoved = { persist() },
                 modifier = Modifier.fillMaxSize(),
             )
         }

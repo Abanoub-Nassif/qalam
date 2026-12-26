@@ -88,6 +88,10 @@ object NoteCodec {
                     pts.put(pt.w.toDouble())
                 }
                 s.put("pts", pts)
+                if (stroke.dx != 0f || stroke.dy != 0f) {
+                    s.put("dx", stroke.dx.toDouble())
+                    s.put("dy", stroke.dy.toDouble())
+                }
                 strokesArr.put(s)
             }
             p.put("strokes", strokesArr)
@@ -133,7 +137,12 @@ object NoteCodec {
         for (i in 0 until arr.length()) {
             val s = arr.getJSONObject(i)
             val tool = runCatching { InkTool.valueOf(s.getString("tool")) }.getOrDefault(InkTool.PEN)
-            val stroke = InkStroke(tool, Color(s.optInt("color", 0xFF14140F.toInt())))
+            val stroke = InkStroke(
+                tool,
+                Color(s.optInt("color", 0xFF14140F.toInt())),
+                dx = s.optDouble("dx", 0.0).toFloat(),
+                dy = s.optDouble("dy", 0.0).toFloat(),
+            )
             val pts = s.optJSONArray("pts") ?: JSONArray()
             var j = 0
             while (j + 2 < pts.length()) {

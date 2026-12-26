@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Path
 import kotlin.math.abs
 import kotlin.math.hypot
 
-enum class InkTool { PEN, HIGHLIGHTER, ERASER }
+enum class InkTool { PEN, HIGHLIGHTER, ERASER, LASSO }
 
 /** One sampled point of a stroke. Width is in canvas pixels. */
 class InkPoint(val x: Float, val y: Float, val w: Float)
@@ -19,7 +19,7 @@ class InkPoint(val x: Float, val y: Float, val w: Float)
  * painted in one fill. Painting each segment separately leaves visible gaps on devices that
  * deliver several samples per input event, which reads as dashed ink.
  */
-class InkStroke(val tool: InkTool, val color: Color) {
+class InkStroke(val tool: InkTool, val color: Color, var dx: Float = 0f, var dy: Float = 0f) {
     val points = ArrayList<InkPoint>(256)
     private var outline: Path? = null
 
@@ -100,4 +100,65 @@ object InkWidths {
 
     fun pressureOrNull(reported: Float): Float? =
         if (reported > 0f && abs(reported - 0.5f) > 0.001f) reported else null
+}
+
+/**
+ * Lasso maths: which ink lies inside the loop the user drew, and where that ink sits on the page.
+ * Everything is measured with the stroke's own shift applied, so a moved stroke is selected and
+ * dragged where it is drawn.
+ */
+object InkHit {
+
+    fun bounds(strokes: List<InkStroke>): Rect? {
+        var minX = Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (stroke in strokes) {
+            for (point in stroke.points) {
+                val x = point.x + stroke.dx
+                val y = point.y + stroke.dy
+                if (x < minX) minX = x
+                if (y < minY) minY = y
+                if (x > maxX) maxX = x
+                if (y > maxY) maxY = y
+            }
+        }
+        if (minX > maxX) return null
+        return Rect(minX, minY, maxX, maxY)
+    }
+
+    /** Ray casting: odd crossings mean the point is inside the loop. */
+    fun contains(loop: List<Offset>, x: Float, y: Float): Boolean {
+        if (loop.size < 3) return false
+        var inside = false
+        var j = loop.size - 1
+        for (i in loop.indices) {
+            val a = loop[i]
+            val b = loop[j]
+            if ((a.y > y) != (b.y > y)) {
+                val at = a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)
+                if (x < at) inside = !inside
+            }
+            j = i
+        }
+        return inside
+    }
+
+    /**
+     * A stroke belongs to the selection when at least half of its samples fall inside the loop, so a
+     * stroke that only brushes the edge is left alone.
+     */
+    fun strokesIn(strokes: List<InkStroke>, loop: List<Offset>): List<InkStroke> {
+        val found = mutableListOf<InkStroke>()
+        for (stroke in strokes) {
+            if (stroke.tool == InkTool.ERASER || stroke.points.isEmpty()) continue
+            var inside = 0
+            for (point in stroke.points) {
+                if (contains(loop, point.x + stroke.dx, point.y + stroke.dy)) inside++
+            }
+            if (inside > 0 && inside * 2 >= stroke.points.size) found.add(stroke)
+        }
+        return found
+    }
 }
