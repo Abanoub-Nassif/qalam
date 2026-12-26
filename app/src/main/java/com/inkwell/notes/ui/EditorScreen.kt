@@ -36,6 +36,7 @@ import com.inkwell.notes.data.Note
 import com.inkwell.notes.data.NoteMarker
 import com.inkwell.notes.data.NotePage
 import com.inkwell.notes.data.PaperStyle
+import com.inkwell.notes.data.Tags
 import com.inkwell.notes.ink.InkCanvas
 import com.inkwell.notes.ink.InkStroke
 import com.inkwell.notes.ink.InkTool
@@ -63,6 +64,7 @@ fun EditorScreen(state: AppState, note: Note) {
     var tool by remember { mutableStateOf(InkTool.PEN) }
     var penOnly by remember { mutableStateOf(state.settings.penOnly) }
     var tagDialog by remember { mutableStateOf(false) }
+    var removingTag by remember { mutableStateOf<String?>(null) }
     var draftTag by remember { mutableStateOf("") }
     var shade by remember { mutableStateOf(PEN_COLORS[0]) }
     var width by remember { mutableStateOf(PEN_WIDTHS[1]) }
@@ -160,7 +162,7 @@ fun EditorScreen(state: AppState, note: Note) {
                 Box(
                     Modifier.height(24.dp).clip(RoundedCornerShape(6.dp))
                         .background(InkBlack.copy(alpha = 0.05f))
-                        .clickable { note.tags.remove(t); persist() }
+                        .clickable { removingTag = t }
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("#$t", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.6f)) }
@@ -225,15 +227,27 @@ fun EditorScreen(state: AppState, note: Note) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val next = draftTag.trim()
-                    if (next.isNotBlank() && !note.tags.contains(next)) {
-                        note.tags.add(next)
-                        persist()
-                    }
+                    if (Tags.add(note.tags, draftTag)) persist()
                     tagDialog = false
                 }) { Text("ضيف") }
             },
             dismissButton = { TextButton(onClick = { tagDialog = false }) { Text("بلاش") } },
+        )
+    }
+
+    removingTag?.let { tag ->
+        AlertDialog(
+            onDismissRequest = { removingTag = null },
+            title = { Text("تشيل الوسم؟", fontSize = 16.sp) },
+            text = { Text("#$tag هيتشال من الملاحظة دي.", fontSize = 13.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    Tags.remove(note.tags, tag)
+                    persist()
+                    removingTag = null
+                }) { Text("شيله") }
+            },
+            dismissButton = { TextButton(onClick = { removingTag = null }) { Text("بلاش") } },
         )
     }
 

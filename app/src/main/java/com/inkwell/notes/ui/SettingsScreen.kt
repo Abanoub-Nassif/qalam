@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import com.inkwell.notes.data.Backup
+import com.inkwell.notes.data.BackupPreview
 
 @Composable
 fun SettingsScreen(state: AppState) {
@@ -39,13 +41,18 @@ fun SettingsScreen(state: AppState) {
     val scope = rememberCoroutineScope()
     var backupMessage by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<android.net.Uri?>(null) }
+    // Reading and checking a backup happens off the main thread: a big file on a slow provider
+    // must not freeze the screen.
+    var checking by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<BackupPreview?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
 
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching { Backup.export(context, uri) } }
                 backupMessage = result.fold(
-                    { "النسخة اتعملت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة." },
+                    { "النسخة اتعملت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة، ${it.bytes / 1024} ك.ب." },
                     { "فشل: ${it.message}" },
                 )
             }
@@ -113,23 +120,42 @@ fun SettingsScreen(state: AppState) {
     }
 
     pendingRestore?.let { uri ->
-        val checked = remember(uri) { runCatching { Backup.inspect(context, uri) } }
-        val preview = checked.getOrNull()
+        LaunchedEffect(uri) {
+            checking = true
+            preview = null
+            previewError = null
+            val result = withContext(Dispatchers.IO) { runCatching { Backup.inspect(context, uri) } }
+            preview = result.getOrNull()
+            previewError = result.exceptionOrNull()?.message
+            checking = false
+        }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { pendingRestore = null },
-            title = { Text(if (preview == null) "الملف مش صالح" else "استعادة نسخة", fontSize = 16.sp) },
-            text = {
+            title = {
                 Text(
-                    if (preview == null) {
-                        val why = checked.exceptionOrNull()?.message ?: "مش قادر أقرا الملف ده"
+                    when {
+                        checking -> "بيتحقق من الملف"
+                        preview == null -> "الملف مش صالح"
+                        else -> "استعادة نسخة"
+                    },
+                    fontSize = 16.sp,
+                )
+            },
+            text = {
+                val shown = preview
+                Text(
+                    if (checking) {
+                        "بقرا الملف وأتأكد إنه سليم…"
+                    } else if (shown == null) {
+                        val why = previewError ?: "مش قادر أقرا الملف ده"
                         "$why\n\nالاستعادة مقفولة لحد ما تختار نسخة سليمة."
                     } else {
                         val lines = mutableListOf(
-                            "النسخة فيها ${preview.notes} ملاحظة و${preview.recordings} تسجيل و${preview.tasks} مهمة.",
-                            "دلوقتي عندك ${preview.currentNotes} ملاحظة و${preview.currentRecordings} تسجيل و${preview.currentTasks} مهمة.",
+                            "النسخة فيها ${shown.notes} ملاحظة و${shown.recordings} تسجيل و${shown.tasks} مهمة.",
+                            "دلوقتي عندك ${shown.currentNotes} ملاحظة و${shown.currentRecordings} تسجيل و${shown.currentTasks} مهمة.",
                         )
-                        if (preview.removed > 0) {
-                            lines += "${preview.removed} ملف موجود عندك مش في النسخة وهيتشال."
+                        if (shown.removed > 0) {
+                            lines += "${shown.removed} ملف موجود عندك مش في النسخة وهيتشال."
                         }
                         lines += "الاستعادة بتستبدل اللي عندك باللي في النسخة بالظبط، مش بتضيف عليه."
                         lines.joinToString("\n\n")
@@ -139,13 +165,15 @@ fun SettingsScreen(state: AppState) {
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
-                    enabled = preview != null,
+                    enabled = preview != null && !checking,
                     onClick = {
                         val target = uri
                         pendingRestore = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { runCatching { Backup.restore(context, target) } }
-                            result.onSuccess { state.reload() }
+                            // Whatever happened, the disk is the truth: read it back so the app never
+                            // shows a state that a failed attempt left behind.
+                            state.reload()
                             backupMessage = result.fold(
                                 { "اترجعت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة." },
                                 { "فشلت الاستعادة: ${it.message}" },

@@ -71,7 +71,7 @@ class BackupEngine(
                 val dir = File(filesDir, folder)
                 if (!dir.isDirectory) continue
                 for (file in dir.listFiles().orEmpty().sortedBy { it.name }) {
-                    if (!file.isFile || !NAME.matches(file.name)) continue
+                    if (!file.isFile || !NAME.matches(file.name) || !allowed(folder, file.name)) continue
                     if (file.length() > limits.maxEntryBytes) {
                         throw BackupException("«${file.name}» أكبر من الحد المسموح في النسخة")
                     }
@@ -107,6 +107,15 @@ class BackupEngine(
             zip.closeEntry()
         }
         return summary(entries, total)
+    }
+
+    /**
+     * Writes the archive to [target] first and reports the size of the file that landed there, so a
+     * failed export never leaves a half-written file where a good backup used to be.
+     */
+    fun exportToFile(target: File): BackupSummary {
+        val summary = target.outputStream().use { exportTo(it) }
+        return summary.copy(bytes = target.length())
     }
 
     /** Reads and verifies the whole archive without touching the device. */
@@ -192,6 +201,7 @@ class BackupEngine(
                         val name = entry.name.substring(slash + 1)
                         if (folder !in FOLDERS) throw BackupException("مجلد غير معروف في النسخة: $folder")
                         if (!NAME.matches(name)) throw BackupException("اسم ملف غير مسموح في النسخة: $name")
+                        if (!allowed(folder, name)) throw BackupException("نوع ملف غير مسموح في النسخة: $name")
                         val path = "$folder/$name"
                         if (!seen.add(path)) throw BackupException("ملف مكرر في النسخة: $path")
                         val target = stage?.let { File(File(it, folder).apply { mkdirs() }, name) }
@@ -316,6 +326,14 @@ class BackupEngine(
         private const val STAGING = ".restore-staging"
         private val FOLDERS = listOf("notes", "recordings", "tasks")
 
+        /** Only the app's own file types travel: note and task JSON, and the audio it records. */
+        private val AUDIO = setOf("aac", "m4a", "mp3", "wav", "ogg", "opus", "3gp", "amr", "flac", "webm")
+
+        private fun allowed(folder: String, name: String): Boolean {
+            val extension = name.substringAfterLast('.', "").lowercase()
+            return if (folder == "recordings") extension == "json" || extension in AUDIO else extension == "json"
+        }
+
         /** One plain file name: no separators, no dot-dot, nothing that climbs out of its folder. */
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
         private val HEX = "0123456789abcdef".toCharArray()
@@ -349,9 +367,21 @@ class BackupEngine(
 /** The Android side: turns a document URI into a stream for [BackupEngine]. */
 object Backup {
 
-    fun export(context: Context, uri: Uri): BackupSummary =
-        context.contentResolver.openOutputStream(uri)?.use { BackupEngine(context.filesDir).exportTo(it) }
-            ?: throw BackupException("مش قادر أكتب الملف ده")
+    fun export(context: Context, uri: Uri): BackupSummary {
+        val cache = File(context.cacheDir, "backup-export")
+        cache.deleteRecursively()
+        if (!cache.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت للنسخة")
+        try {
+            val temp = File(cache, "inkwell-backup.zip")
+            val summary = BackupEngine(context.filesDir).exportToFile(temp)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                temp.inputStream().use { it.copyTo(out) }
+            } ?: throw BackupException("مش قادر أكتب الملف ده")
+            return summary
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
 
     fun inspect(context: Context, uri: Uri): BackupPreview =
         context.contentResolver.openInputStream(uri)?.use { BackupEngine(context.filesDir).inspect(it) }

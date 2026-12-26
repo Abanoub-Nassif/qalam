@@ -11,3 +11,10 @@ local.properties
 *.apk
 *.keystore
 !debug.keystore
+
+# Keys never belong in the repo. The one exception is the throwaway development key in
+# keystore/dev.p12, which is added on purpose with `git add -f` and is not a secret.
+*.p12
+*.jks
+*.keystore
+!keystore/dev.p12

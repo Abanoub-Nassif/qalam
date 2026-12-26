@@ -34,6 +34,26 @@ data class Note(
     fun strokeCount(): Int = pages.sumOf { it.strokes.size }
 }
 
+/** One spelling per tag, so "#اجتماع" and "#اجتماع " and "#Meeting" and "#meeting" stay apart only when meant. */
+object Tags {
+
+    fun normalize(raw: String): String = raw.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    /** Adds [raw] unless an equivalent tag is already there. Returns whether it was added. */
+    fun add(tags: MutableList<String>, raw: String): Boolean {
+        val tag = normalize(raw)
+        if (tag.isEmpty()) return false
+        if (tags.any { normalize(it) == tag }) return false
+        tags.add(tag)
+        return true
+    }
+
+    fun remove(tags: MutableList<String>, tag: String) {
+        val target = normalize(tag)
+        tags.removeAll { normalize(it) == target }
+    }
+}
+
 object NoteCodec {
 
     fun toJson(note: Note): String {
@@ -48,7 +68,7 @@ object NoteCodec {
         note.transcript?.let { root.put("transcript", it) }
         if (note.tags.isNotEmpty()) {
             val tagsArr = org.json.JSONArray()
-            note.tags.forEach { tagsArr.put(it) }
+            note.tags.forEach { tagsArr.put(Tags.normalize(it)) }
             root.put("tags", tagsArr)
         }
         note.minutes?.let { root.put("minutes", MinutesCodec.toJson(it)) }
@@ -90,10 +110,7 @@ object NoteCodec {
             minutes = if (root.has("minutes")) MinutesCodec.fromJson(root.getJSONObject("minutes")) else null,
         )
         root.optJSONArray("tags")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val tag = arr.optString(i).trim()
-                if (tag.isNotBlank() && !note.tags.contains(tag)) note.tags.add(tag)
-            }
+            for (i in 0 until arr.length()) Tags.add(note.tags, arr.optString(i))
         }
         note.pages.clear()
         // version 2+: pages; version 1: a flat "strokes" array, which becomes page one.
