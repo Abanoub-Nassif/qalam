@@ -32,29 +32,37 @@ class Settings(context: Context) {
         get() = prefs.getInt("reading_font", 17)
         set(value) = prefs.edit().putInt("reading_font", value).apply()
 
-    /** Salt and hash of the PIN. Empty means the app opens straight away. */
-    var pinSalt: String
-        get() = prefs.getString("pin_salt", "").orEmpty()
-        set(value) = prefs.edit().putString("pin_salt", value).apply()
+    /**
+     * Salt and hash of the PIN, kept in one value so they can never be written apart. Present means
+     * locked: a damaged entry still locks the app instead of quietly opening it.
+     */
+    private var pinEntry: String
+        get() = prefs.getString("pin", "").orEmpty()
+        set(value) = prefs.edit().putString("pin", value).apply()
 
-    var pinHash: String
-        get() = prefs.getString("pin_hash", "").orEmpty()
-        set(value) = prefs.edit().putString("pin_hash", value).apply()
+    val hasPin: Boolean get() = pinEntry.isNotEmpty()
 
-    val hasPin: Boolean get() = pinHash.isNotEmpty() && pinSalt.isNotEmpty()
+    /** True when the stored PIN cannot be read at all, so the lock screen can say so plainly. */
+    val pinDamaged: Boolean
+        get() {
+            val parts = pinEntry.split(':')
+            return pinEntry.isNotEmpty() && (parts.size != 2 || parts[0].isEmpty() || parts[1].isEmpty())
+        }
 
     fun setPin(pin: String) {
         val salt = Lock.newSalt()
-        pinSalt = salt
-        pinHash = Lock.hash(pin, salt)
+        pinEntry = "$salt:${Lock.hash(pin, salt)}"
     }
 
     fun clearPin() {
-        pinSalt = ""
-        pinHash = ""
+        pinEntry = ""
     }
 
-    fun pinMatches(pin: String): Boolean = Lock.matches(pin, pinSalt, pinHash)
+    fun pinMatches(pin: String): Boolean {
+        val parts = pinEntry.split(':')
+        if (parts.size != 2) return false
+        return Lock.matches(pin, parts[0], parts[1])
+    }
 
     companion object {
         const val DEFAULT_MODEL = "gemini-2.5-flash"

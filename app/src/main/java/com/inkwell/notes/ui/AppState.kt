@@ -71,8 +71,19 @@ class AppState(private val context: Context) {
     var query by mutableStateOf("")
     var folder by mutableStateOf("")
 
-    init {
+    private var started = false
+
+    /**
+     * Called once the app is open: with a PIN set, nothing on disk is touched before this, so a
+     * locked app holds no notes in memory at all.
+     */
+    fun start() {
+        if (started) return
+        started = true
         reload()
+    }
+
+    init {
         // Whoever stops the recording - the screen or the notification - it lands in the index.
         Recorder.onStopped = { recording ->
             saveRecording(recording)

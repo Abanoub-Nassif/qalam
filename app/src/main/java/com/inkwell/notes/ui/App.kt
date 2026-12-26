@@ -44,11 +44,25 @@ private val NAV = listOf(
 fun InkwellApp() {
     val context = LocalContext.current
     val state = remember { AppState(context) }
-    // A PIN keeps the app shut until it is entered, once per launch.
+    // A PIN keeps the app shut: on launch, and again every time it comes back from the background.
     var unlocked by remember { mutableStateOf(!state.settings.hasPin) }
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && state.settings.hasPin) {
+                unlocked = false
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    androidx.compose.runtime.LaunchedEffect(unlocked) {
+        if (unlocked) state.start()
+    }
 
     if (!unlocked) {
         LockScreen(
+            damaged = state.settings.pinDamaged,
             onUnlock = { unlocked = true },
             onCheck = { pin -> state.settings.pinMatches(pin) },
         )

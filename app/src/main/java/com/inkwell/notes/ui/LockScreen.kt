@@ -10,9 +10,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -20,19 +23,48 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** The only thing on screen while the app is locked. Nothing else is composed until the PIN fits. */
+/**
+ * The only thing on screen while the app is locked. Nothing else is composed, and no note is read
+ * from disk until the PIN is right.
+ *
+ * A wrong PIN costs the next attempt time, doubling each time up to half a minute, so a four digit
+ * PIN cannot be walked through in a minute. The hash itself runs off the UI thread.
+ */
 @Composable
-fun LockScreen(onUnlock: () -> Unit, onCheck: (String) -> Boolean) {
+fun LockScreen(damaged: Boolean, onUnlock: () -> Unit, onCheck: suspend (String) -> Boolean) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var attempts by remember { mutableStateOf(0) }
+    var waitUntil by remember { mutableLongStateOf(0L) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(waitUntil) {
+        while (System.currentTimeMillis() < waitUntil) {
+            now = System.currentTimeMillis()
+            delay(200)
+        }
+        now = System.currentTimeMillis()
+    }
+    val waiting = waitUntil > now
 
     Column(
         Modifier.fillMaxSize().background(Paper).padding(28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Inkwell مقفول", fontSize = 22.sp, color = InkBlack, fontWeight = FontWeight.Medium)
-        Text("اكتب الـPIN بتاعك عشان تفتح الملاحظات.", fontSize = 13.sp, color = InkBlack.copy(alpha = 0.65f))
+        Text(
+            if (damaged) "الـPIN المخزّن تالف، ومش هينفتح. لازم تمسح بيانات التطبيق من إعدادات النظام."
+            else "اكتب الـPIN بتاعك عشان تفتح الملاحظات.",
+            fontSize = 13.sp,
+            color = InkBlack.copy(alpha = 0.65f),
+        )
         OutlinedTextField(
             value = pin,
             onValueChange = { value ->
@@ -42,6 +74,7 @@ fun LockScreen(onUnlock: () -> Unit, onCheck: (String) -> Boolean) {
                 }
             },
             singleLine = true,
+            enabled = !damaged,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth(),
@@ -49,12 +82,26 @@ fun LockScreen(onUnlock: () -> Unit, onCheck: (String) -> Boolean) {
         if (wrong) {
             Text("الـPIN غلط. جرّب تاني.", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.7f))
         }
-        PillButton("افتح", enabled = pin.length >= 4) {
-            if (onCheck(pin)) {
-                onUnlock()
-            } else {
-                wrong = true
-                pin = ""
+        if (waiting) {
+            val left = ((waitUntil - now) / 1000) + 1
+            Text("استنى $left ثانية قبل المحاولة الجاية.", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.55f))
+        }
+        PillButton("افتح", enabled = !damaged && pin.length >= 4 && !waiting && !checking) {
+            if (checking) return@PillButton
+            checking = true
+            scope.launch {
+                val ok = withContext(Dispatchers.Default) { onCheck(pin) }
+                checking = false
+                if (ok) {
+                    onUnlock()
+                } else {
+                    wrong = true
+                    pin = ""
+                    attempts++
+                    val seconds = minOf(30L, 1L shl minOf(attempts, 5))
+                    waitUntil = System.currentTimeMillis() + seconds * 1000L
+                    now = System.currentTimeMillis()
+                }
             }
         }
     }

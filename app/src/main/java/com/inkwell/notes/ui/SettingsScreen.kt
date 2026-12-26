@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.inkwell.notes.data.Settings
@@ -49,6 +51,7 @@ fun SettingsScreen(state: AppState) {
     var pinDraft by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
     var hasPin by remember { mutableStateOf(state.settings.hasPin) }
+    var showKey by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
@@ -82,6 +85,16 @@ fun SettingsScreen(state: AppState) {
                     placeholder = { Text("AIza…", fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    // The key stays hidden unless the user asks to see it.
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        Text(
+                            if (showKey) "إخفاء" else "إظهار",
+                            fontSize = 11.sp,
+                            color = InkBlack.copy(alpha = 0.55f),
+                            modifier = Modifier.clickable { showKey = !showKey }.padding(6.dp),
+                        )
+                    },
                 )
             }
             Column {
@@ -159,6 +172,7 @@ fun SettingsScreen(state: AppState) {
                             }
                         },
                         singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     pinError?.let { Text(it, fontSize = 11.sp, color = InkBlack.copy(alpha = 0.7f)) }

@@ -17,6 +17,8 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
+        // Notes are private: keep them out of the screenshot and the recents thumbnail.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         // A restore that was killed mid-swap left its old folders beside the live ones. If they
         // cannot be put back, the app stays closed: opening it would write into a mixed state.
         val failure = runCatching { Backup.recoverInterrupted(this) }.exceptionOrNull()

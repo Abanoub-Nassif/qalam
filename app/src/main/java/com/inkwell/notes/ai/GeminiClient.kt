@@ -152,7 +152,11 @@ class GeminiClient(private val settings: Settings) {
 
     private suspend fun call(body: JSONObject): String = withContext(Dispatchers.IO) {
         val model = settings.geminiModel.ifBlank { Settings.DEFAULT_MODEL }
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+        // The model name goes into the URL path, so only the characters a model name may hold are
+        // allowed, and whatever survives is still encoded.
+        if (!MODEL_NAME.matches(model)) throw Failure("اسم الموديل مش صالح. اكتبه زي gemini-2.5-flash.")
+        val path = java.net.URLEncoder.encode(model, "UTF-8")
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$path:generateContent")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             // The key travels in a header: URLs end up in logs and crash reports.
             setRequestProperty("x-goog-api-key", settings.geminiKey)
@@ -216,6 +220,8 @@ class GeminiClient(private val settings: Settings) {
 
         // ~1.4s of audio at 96 kbps, repeated at the start of the next piece.
         private const val OVERLAP_BYTES = 16L * 1024
+        private val MODEL_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
         private const val TRANSCRIBE_PROMPT =
             "فرّغ التسجيل الصوتي ده بالحرف بنفس اللغة المنطوقة (عربي غالبًا). " +
                 "اكتب كل جملة في سطر، وابدأ كل سطر بالتوقيت بالشكل [mm:ss] من أول الملف. " +
