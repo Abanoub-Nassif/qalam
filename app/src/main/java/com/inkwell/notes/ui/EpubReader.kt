@@ -2,6 +2,7 @@ package com.inkwell.notes.ui
 
 import android.content.Context
 import android.net.Uri
+import com.inkwell.notes.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
