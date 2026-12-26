@@ -127,12 +127,12 @@ class BackupTest {
     @Test
     fun inspectReportsWhatTheRestoreWouldDo() {
         val source = dir("source2")
-        write(source, "notes/new.json")
+        write(source, "notes/new.json", """{"id":"new"}""")
         val zip = export(source)
 
         val live = dir("live2")
-        write(live, "notes/old.json")
-        write(live, "notes/older.json")
+        write(live, "notes/old.json", """{"id":"old"}""")
+        write(live, "notes/older.json", """{"id":"older"}""")
 
         val preview = BackupEngine(live).inspect(ByteArrayInputStream(zip))
         assertEquals(1, preview.notes)
@@ -143,11 +143,11 @@ class BackupTest {
     @Test
     fun restoreReplacesInsteadOfMerging() {
         val source = dir("source3")
-        write(source, "notes/new.json")
+        write(source, "notes/new.json", """{"id":"new"}""")
         val zip = export(source)
 
         val live = dir("live3")
-        write(live, "notes/old.json")
+        write(live, "notes/old.json", """{"id":"old"}""")
         BackupEngine(live).restore(ByteArrayInputStream(zip))
 
         assertFalse(File(live, "notes/old.json").exists())
@@ -263,7 +263,7 @@ class BackupTest {
     @Test
     fun aRestoreThatFailsHalfwayChangesNothing() {
         val source = dir("half")
-        write(source, "notes/a.json", "a")
+        write(source, "notes/a.json", """{"id":"a"}""")
         writeBytes(source, "notes/big.json", ByteArray(4096))
         val zip = export(source)
 
