@@ -308,6 +308,10 @@ class BackupEngine(
             if (note.pageCount < 1) throw BackupException("«${entry.name}» ملاحظة من غير صفحات")
             if (!noteIds.add(note.id)) throw BackupException("ملاحظة مكررة في النسخة: ${note.id}")
         }
+        for (entry in entries.filter { it.folder == "reader" }) {
+            val text = File(staging, entry.path).readText()
+            if (runCatching { JSONArray(text) }.isFailure) throw BackupException("«${entry.name}» مش ملف علامات سليم")
+        }
         for (entry in entries.filter { it.isTask() }) {
             val text = File(staging, entry.path).readText()
             val array = runCatching { JSONArray(text) }.getOrNull()
@@ -450,7 +454,8 @@ class BackupEngine(
                     folder == "recordings" -> if (!name.endsWith(".json")) recordings++
                     !name.endsWith(".json") -> Unit
                     folder == "notes" -> notes++
-                    else -> tasks++
+                    folder == "tasks" -> tasks++
+                    else -> Unit
                 }
             }
         }
@@ -507,7 +512,7 @@ class BackupEngine(
         private const val PENDING = "pending-"
         private const val STAGING_PREFIX = ".restore-staging"
         private const val INSPECT_PREFIX = ".inspect-staging"
-        private val FOLDERS = listOf("notes", "recordings", "tasks")
+        private val FOLDERS = listOf("notes", "recordings", "tasks", "reader")
 
         /** One operation at a time: two of them would fight over the same folders. */
         private val LOCK = ReentrantLock()

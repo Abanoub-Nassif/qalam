@@ -10,7 +10,11 @@ import com.inkwell.notes.ai.GeminiClient
 import com.inkwell.notes.data.Note
 import com.inkwell.notes.data.NoteStore
 import com.inkwell.notes.data.Recorder
+import com.inkwell.notes.data.Bookmark
+import com.inkwell.notes.data.ReaderStore
 import com.inkwell.notes.data.Recording
+import com.inkwell.notes.data.Bookmark
+import com.inkwell.notes.data.ReaderStore
 import com.inkwell.notes.data.RecordingStore
 import com.inkwell.notes.data.Settings
 import com.inkwell.notes.data.TaskItem
@@ -38,10 +42,13 @@ class AppState(private val context: Context) {
     private val noteStore = NoteStore(File(context.filesDir, "notes"))
     private val recordingStore = RecordingStore(File(context.filesDir, "recordings"))
     private val taskStore = TaskStore(File(context.filesDir, "tasks"))
+    private val readerStore = ReaderStore(File(context.filesDir, "reader"))
 
     val notes = mutableStateListOf<Note>()
     val tasks = mutableStateListOf<TaskItem>()
     val recordings = mutableStateListOf<Recording>()
+    var bookmarks by mutableStateOf<List<Bookmark>>(emptyList())
+        private set
 
     var screen by mutableStateOf<Screen>(Screen.Home)
     var recoveredCount by mutableStateOf(0)
@@ -80,6 +87,7 @@ class AppState(private val context: Context) {
         notes.addAll(noteStore.loadAll())
         tasks.clear()
         tasks.addAll(taskStore.all())
+        runCatching { reloadBookmarks() }
         val recovered = runCatching { recordingStore.recoverPending() }.getOrDefault(emptyList())
         recordings.clear()
         recordings.addAll(recordingStore.all())
@@ -144,6 +152,20 @@ class AppState(private val context: Context) {
             } != null
         }.getOrDefault(false)
         return if (copied) name else null
+    }
+
+    fun reloadBookmarks() {
+        bookmarks = readerStore.all()
+    }
+
+    fun addBookmark(bookmark: Bookmark) {
+        readerStore.add(bookmark)
+        reloadBookmarks()
+    }
+
+    fun deleteBookmark(id: String) {
+        readerStore.delete(id)
+        reloadBookmarks()
     }
 
     fun beginRecording(id: String, noteId: String) = recordingStore.beginPending(id, noteId)

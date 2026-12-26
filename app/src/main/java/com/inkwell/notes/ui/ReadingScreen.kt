@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import com.inkwell.notes.data.Bookmark
 import org.readium.r2.shared.publication.Publication
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
@@ -54,6 +55,9 @@ fun ReadingScreen(state: AppState) {
     var publication by remember { mutableStateOf<Publication?>(null) }
     var epubError by remember { mutableStateOf<String?>(null) }
     var fontSp by remember { mutableStateOf(state.settings.readingFontSp) }
+    var addingBookmark by remember { mutableStateOf(false) }
+    var draftNote by remember { mutableStateOf("") }
+    var showBookmarks by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun renderPage(uri: Uri, page: Int) {
@@ -148,6 +152,11 @@ fun ReadingScreen(state: AppState) {
                         fontSp = (fontSp + 2).coerceAtMost(36)
                         state.settings.readingFontSp = fontSp
                     }
+                    TextLink("علامة") {
+                        draftNote = ""
+                        addingBookmark = true
+                    }
+                    TextLink("العلامات (${state.bookmarks.size})") { showBookmarks = true }
                 }
             }
         } else if (bmp != null) {
@@ -169,6 +178,11 @@ fun ReadingScreen(state: AppState) {
                         val u = pdfUri
                         if (u != null && index < pages - 1) renderPage(u, index + 1)
                     }
+                    TextLink("علامة") {
+                        draftNote = ""
+                        addingBookmark = true
+                    }
+                    TextLink("العلامات (${state.bookmarks.size})") { showBookmarks = true }
                 }
             }
         } else if (body != null) {
@@ -178,6 +192,86 @@ fun ReadingScreen(state: AppState) {
         } else {
             EmptyState(epubError ?: "افتح ملف PDF أو ePub من فوق. حجم الخط من الإعدادات ($fontSp).")
         }
+    }
+
+    if (addingBookmark) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { addingBookmark = false },
+            title = { Text("علامة في الكتاب", fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (pdfUri != null) "${title.ifBlank { "PDF" }} — صفحة ${index + 1}"
+                        else "${title.ifBlank { "ePub" }} — الموضع الحالي",
+                        fontSize = 12.sp,
+                        color = InkBlack.copy(alpha = 0.6f),
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = draftNote,
+                        onValueChange = { draftNote = it },
+                        placeholder = { Text("ملاحظة على الهامش (اختياري)", fontSize = 13.sp) },
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    state.addBookmark(
+                        Bookmark(
+                            title = title.ifBlank { if (pdfUri != null) "PDF" else "ePub" },
+                            kind = if (pdfUri != null) "pdf" else "epub",
+                            page = index,
+                            note = draftNote.trim(),
+                        )
+                    )
+                    addingBookmark = false
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { addingBookmark = false }) { Text("بلاش") }
+            },
+        )
+    }
+
+    if (showBookmarks) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showBookmarks = false },
+            title = { Text("العلامات", fontSize = 16.sp) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (state.bookmarks.isEmpty()) {
+                        Text("مفيش علامات لسه.", fontSize = 13.sp, color = InkBlack.copy(alpha = 0.6f))
+                    }
+                    for (mark in state.bookmarks) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "${mark.title} — صفحة ${mark.page + 1}",
+                                fontSize = 13.sp,
+                                color = InkBlack,
+                            )
+                            if (mark.note.isNotBlank()) {
+                                Text(mark.note, fontSize = 12.sp, color = InkBlack.copy(alpha = 0.65f))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                val u = pdfUri
+                                if (mark.kind == "pdf" && u != null) {
+                                    TextLink("افتح") {
+                                        renderPage(u, mark.page)
+                                        showBookmarks = false
+                                    }
+                                }
+                                TextLink("شيل") { state.deleteBookmark(mark.id) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showBookmarks = false }) { Text("تمام") }
+            },
+        )
     }
 }
 
