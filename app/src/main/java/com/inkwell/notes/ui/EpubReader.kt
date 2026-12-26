@@ -35,6 +35,13 @@ object Epub {
 
     suspend fun open(context: Context, uri: Uri): Result<Publication> = runCatching {
         val cache = File(context.cacheDir, "reader").apply { mkdirs() }
+        // Keep the last few opened books only; the cache is a copy, not the user's library.
+        runCatching {
+            cache.listFiles { f -> f.name.endsWith(".epub") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(2)
+                ?.forEach { it.delete() }
+        }
         val file = File(cache, "book-${System.currentTimeMillis()}.epub")
         context.contentResolver.openInputStream(uri)?.use { input ->
             file.outputStream().use { output -> input.copyTo(output) }
