@@ -109,24 +109,29 @@ private fun MonthStrip(today: Calendar) {
     val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val cells = List(firstDow) { 0 } + (1..days).toList()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth()) {
             for (d in listOf("س", "ح", "ن", "ث", "ر", "خ", "ج")) {
-                Text(d, fontSize = 10.sp, color = InkBlack.copy(alpha = 0.4f))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(d, fontSize = 10.sp, color = InkBlack.copy(alpha = 0.4f))
+                }
             }
         }
+        // Every cell takes the same width, including the blanks before day one, so the numbers stay
+        // under their weekday instead of spreading across the row.
         for (row in cells.chunked(7)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth()) {
                 for (cell in row) {
                     val isToday = cell == today.get(Calendar.DAY_OF_MONTH)
                     Box(
-                        Modifier.height(30.dp).clip(RoundedCornerShape(8.dp))
-                            .background(if (isToday) InkBlack.copy(alpha = 0.1f) else Color.Transparent)
-                            .padding(horizontal = 6.dp),
+                        Modifier.weight(1f).height(32.dp).padding(2.dp).clip(RoundedCornerShape(8.dp))
+                            .background(if (isToday) InkBlack.copy(alpha = 0.1f) else Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(if (cell == 0) "" else "$cell", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.7f))
                     }
                 }
+                // A short last row keeps its own columns instead of stretching.
+                repeat(7 - row.size) { Box(Modifier.weight(1f)) }
             }
         }
     }

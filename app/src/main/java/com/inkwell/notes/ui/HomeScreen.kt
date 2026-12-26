@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +48,7 @@ fun HomeScreen(state: AppState) {
         .filter { state.folder.isBlank() || it.folder == state.folder }
         .filter { state.query.isBlank() || it.title.contains(state.query, ignoreCase = true) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader(
             title = "Inkwell",
             subtitle = "${state.notes.size} ملاحظة · ${state.folders().size} فولدر",
@@ -73,15 +74,18 @@ fun HomeScreen(state: AppState) {
             )
         }
 
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+        LazyRow(
+            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Chip("الكل", state.folder.isBlank()) { state.folder = "" }
-            for (f in state.folders().take(3)) {
+            item { Chip("الكل", state.folder.isBlank()) { state.folder = "" } }
+            val folders = state.folders()
+            items(folders.size) { i ->
+                val f = folders[i]
                 Chip(f, state.folder == f) { state.folder = f }
             }
-            ChipIcon("فولدر", "page_add", false) { showFolderDialog = true }
+            item { ChipIcon("فولدر", "page_add", false) { showFolderDialog = true } }
         }
 
         if (visible.isEmpty()) {

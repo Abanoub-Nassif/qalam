@@ -46,8 +46,7 @@ fun MinutesScreen(state: AppState, note: Note) {
                 modifier = Modifier.clickable { state.screen = Screen.Editor(note.id) }.padding(6.dp))
             Text(note.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkBlack,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-            Text(if (busy) "..." else "اعمل محضر", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f),
-                modifier = Modifier.clickable(enabled = !busy) {
+            PillIcon(if (busy) "..." else "اعمل محضر", "sparkle", enabled = !busy) {
                     val transcript = note.transcript
                     if (transcript.isNullOrBlank()) {
                         error = "مفيش تفريغ. سجّل وفرّغ الأول من شاشة التسجيل."
@@ -63,7 +62,7 @@ fun MinutesScreen(state: AppState, note: Note) {
                             }
                         }
                     }
-                }.padding(6.dp))
+                }
         }
 
         val m = minutes

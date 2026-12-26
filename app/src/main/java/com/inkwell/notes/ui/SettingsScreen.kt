@@ -31,20 +31,26 @@ fun SettingsScreen(state: AppState) {
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader(title = "إعدادات", subtitle = "المفتاح بيتحفظ على الجهاز بس")
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = key,
-                onValueChange = { key = it; saved = false },
-                label = { Text("مفتاح Gemini") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = model,
-                onValueChange = { model = it; saved = false },
-                label = { Text("الموديل") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
+            Column {
+                Text("مفتاح Gemini", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f))
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it; saved = false },
+                    placeholder = { Text("AIza…", fontSize = 13.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+            }
+            Column {
+                Text("الموديل", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f))
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it; saved = false },
+                    placeholder = { Text(Settings.DEFAULT_MODEL, fontSize = 13.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+            }
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("حجم خط القراءة: $font", fontSize = 13.sp, color = InkBlack)
                 Text("  -  ", fontSize = 14.sp, modifier = Modifier.clickable { if (font > 12) font-- })
@@ -63,7 +69,7 @@ fun SettingsScreen(state: AppState) {
                 fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f),
             )
             Text("الموديل الافتراضي: ${Settings.DEFAULT_MODEL}", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f))
-            Text("الإصدار 0.3", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f), fontWeight = FontWeight.Medium)
+            Text("الإصدار ${com.inkwell.notes.BuildConfig.VERSION_NAME}", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f), fontWeight = FontWeight.Medium)
         }
     }
 }

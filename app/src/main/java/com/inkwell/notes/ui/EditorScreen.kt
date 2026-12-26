@@ -91,41 +91,45 @@ fun EditorScreen(state: AppState, note: Note) {
             IconLink("settings", label = "أدوات") { showTools = true }
         }
 
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        LazyRow(
+            Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ChipIcon("قلم", "nib", tool == InkTool.PEN) { tool = InkTool.PEN }
-            ChipIcon("تظليل", "marker", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER }
-            ChipIcon("ممحاة", "eraser", tool == InkTool.ERASER) { tool = InkTool.ERASER }
-            ChipIcon("قلم بس", "nib", penOnly) {
-                penOnly = !penOnly
-                state.settings.penOnly = penOnly
+            item { ChipIcon("قلم", "nib", tool == InkTool.PEN) { tool = InkTool.PEN } }
+            item { ChipIcon("تظليل", "marker", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER } }
+            item { ChipIcon("ممحاة", "eraser", tool == InkTool.ERASER) { tool = InkTool.ERASER } }
+            item {
+                ChipIcon("قلم بس", "nib", penOnly) {
+                    penOnly = !penOnly
+                    state.settings.penOnly = penOnly
+                }
             }
-            Box(Modifier.size(4.dp))
-            for (c in PEN_COLORS) {
-                Box(
-                    Modifier.size(20.dp).clip(RoundedCornerShape(10.dp)).background(c)
-                        .clickable { shade = c; tool = InkTool.PEN },
-                )
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (c in PEN_COLORS) {
+                        Box(
+                            Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).background(c)
+                                .clickable { shade = c; tool = InkTool.PEN },
+                        )
+                    }
+                }
             }
-            Box(Modifier.size(4.dp))
-            for (w in PEN_WIDTHS) {
-                Box(
-                    Modifier.size(24.dp).clip(RoundedCornerShape(8.dp))
-                        .background(if (width == w) InkBlack.copy(alpha = 0.1f) else Color.Transparent)
-                        .clickable { width = w },
-                    contentAlignment = Alignment.Center,
-                ) { Box(Modifier.size((w + 3).dp).clip(RoundedCornerShape(50)).background(InkBlack)) }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (w in PEN_WIDTHS) {
+                        Box(
+                            Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
+                                .background(if (width == w) InkBlack.copy(alpha = 0.1f) else Color.Transparent)
+                                .clickable { width = w },
+                            contentAlignment = Alignment.Center,
+                        ) { Box(Modifier.size((w + 3).dp).clip(RoundedCornerShape(50)).background(InkBlack)) }
+                    }
+                }
             }
-            Box(Modifier.weight(1f))
-            IconLink("undo", enabled = strokes.isNotEmpty()) {
-                strokes.removeLastOrNull()?.let { redo.add(it); persist() }
-            }
-            IconLink("redo", enabled = redo.isNotEmpty()) {
-                redo.removeLastOrNull()?.let { strokes.add(it); persist() }
-            }
+            item { IconLink("undo", enabled = strokes.isNotEmpty()) { strokes.removeLastOrNull()?.let { redo.add(it); persist() } } }
+            item { IconLink("redo", enabled = redo.isNotEmpty()) { redo.removeLastOrNull()?.let { strokes.add(it); persist() } } }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {

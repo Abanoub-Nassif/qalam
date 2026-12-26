@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -57,8 +58,8 @@ fun AssistantScreen(state: AppState, note: Note) {
                 placeholder = { Text("اسأل عن الملاحظة أو التسجيل", fontSize = 13.sp) },
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PillIcon(if (busy) "..." else "اسأل", "send", enabled = !busy && question.isNotBlank()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item { PillIcon(if (busy) "..." else "اسأل", "send", enabled = !busy && question.isNotBlank()) {
                     state.withConsent {
                         busy = true
                         scope.launch {
@@ -68,7 +69,8 @@ fun AssistantScreen(state: AppState, note: Note) {
                         }
                     }
                 }
-                PillIcon("رتّب الكتابة", "highlight", enabled = !busy) {
+                }
+                item { PillIcon("رتّب الكتابة", "highlight", enabled = !busy) {
                     val text = note.transcript
                     if (text.isNullOrBlank()) answer = "مفيش نص مرتبط بالملاحظة لسه."
                     else {
@@ -81,7 +83,8 @@ fun AssistantScreen(state: AppState, note: Note) {
                         }
                     }
                 }
-                PillIcon("ترجم للإنجليزي", "sparkle", enabled = !busy) {
+                }
+                item { PillIcon("ترجم للإنجليزي", "sparkle", enabled = !busy) {
                     val text = note.transcript ?: note.title
                     state.withConsent {
                         busy = true
@@ -90,6 +93,7 @@ fun AssistantScreen(state: AppState, note: Note) {
                             busy = false
                         }
                     }
+                }
                 }
             }
             if (answer.isNotBlank()) {
