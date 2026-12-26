@@ -162,10 +162,10 @@ fun VSpace(space: Dp = 8.dp) {
 
 /** The ChatGPT-drawn ink icon set, shipped as transparent PNGs in res/drawable-nodpi. */
 @Composable
-fun InkIcon(name: String, size: Dp = 22.dp, tint: Color = InkBlack, alpha: Float = 0.85f) {
+fun InkIcon(name: String, size: Dp = 22.dp, tint: Color = InkBlack, alpha: Float = 0.85f, description: String? = null) {
     Image(
         painter = painterResource(iconRes(name)),
-        contentDescription = null,
+        contentDescription = description,
         modifier = Modifier.size(size),
         colorFilter = ColorFilter.tint(tint.copy(alpha = alpha)),
     )

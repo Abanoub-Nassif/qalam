@@ -100,8 +100,22 @@ The fix, and the reason the ribbon exists, is documented in `InkStroke`.
 
 ## Signing
 
-Every build is signed with `keystore/inkwell.p12` (alias `inkwell`), so a new APK installs over the
-previous one instead of asking for an uninstall. That key is a **self-signed test key committed on
-purpose** to a public repository: anyone can build an APK this phone will accept as an update.
-Keep the app's updates coming from this repository's releases, and move to a private Play signing
-key before publishing anywhere else.
+Two keys, deliberately kept apart:
+
+- **Development builds** (`debug`) are signed with `keystore/dev.p12`, a throwaway key committed to
+  the repository so every contributor gets the same signature. These APKs are never shipped.
+- **Shipped builds** (`release`) are signed with a private key that exists only in GitHub Actions
+  secrets: `INKWELL_KEYSTORE_B64` (base64 of the .p12), `INKWELL_KEYSTORE_PASSWORD`,
+  `INKWELL_KEY_ALIAS` and `INKWELL_KEY_PASSWORD`. The workflow writes the key to a temp file and
+  points Gradle at it; nothing about the key is in the repository.
+
+Without those secrets a release build is unsigned, and the workflow refuses to attach it to a
+release. Create the key once, keep a copy somewhere safe, and every later APK installs over the
+last one:
+
+```bash
+keytool -genkeypair -v -keystore inkwell-release.p12 -storetype PKCS12 \
+  -alias inkwell -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=Inkwell, O=<your name>, C=EG"
+base64 -w0 inkwell-release.p12   # paste into the INKWELL_KEYSTORE_B64 secret
+```

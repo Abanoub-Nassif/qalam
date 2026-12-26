@@ -92,10 +92,10 @@ fun EditorScreen(state: AppState, note: Note) {
             Text("${pageIndex + 1}/${note.pages.size}", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f),
                 modifier = Modifier.padding(horizontal = 4.dp))
             // The tablet keeps its secondary actions as plain icons at the end of the same bar.
-            ToolButton("mic", null, width = 34.dp) { persist(); state.screen = Screen.Recorder(note.id) }
-            ToolButton("people", null, width = 34.dp) { persist(); state.screen = Screen.MinutesView(note.id) }
-            ToolButton("sparkle", null, width = 34.dp) { persist(); state.screen = Screen.Assistant(note.id) }
-            ToolButton("settings", null, width = 34.dp) { showTools = true }
+            ToolButton("mic", "تسجيل", width = 44.dp) { persist(); state.screen = Screen.Recorder(note.id) }
+            ToolButton("people", "محضر", width = 44.dp) { persist(); state.screen = Screen.MinutesView(note.id) }
+            ToolButton("sparkle", "مساعد", width = 44.dp) { persist(); state.screen = Screen.Assistant(note.id) }
+            ToolButton("settings", "أدوات", width = 44.dp) { showTools = true }
         }
 
         // The tablet's tool row: thin icons with their names underneath, grouped by hairlines.
@@ -122,19 +122,24 @@ fun EditorScreen(state: AppState, note: Note) {
         ) {
             for (c in PEN_COLORS) {
                 Box(
-                    Modifier.size(22.dp).clip(RoundedCornerShape(11.dp)).background(c)
-                        .border(
-                            width = if (shade == c) 1.5.dp else 0.dp,
-                            color = InkBlack.copy(alpha = if (shade == c) 0.7f else 0f),
-                            shape = RoundedCornerShape(11.dp),
-                        )
+                    Modifier.size(40.dp).clip(RoundedCornerShape(20.dp))
                         .clickable { shade = c; tool = InkTool.PEN },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(22.dp).clip(RoundedCornerShape(11.dp)).background(c)
+                            .border(
+                                width = if (shade == c) 1.5.dp else 0.dp,
+                                color = InkBlack.copy(alpha = if (shade == c) 0.7f else 0f),
+                                shape = RoundedCornerShape(11.dp),
+                            ),
+                    )
+                }
             }
             ToolDivider()
             for (w in PEN_WIDTHS) {
                 Box(
-                    Modifier.size(26.dp).clip(RoundedCornerShape(6.dp))
+                    Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
                         .background(if (width == w) InkBlack.copy(alpha = 0.07f) else Color.Transparent)
                         .clickable { width = w },
                     contentAlignment = Alignment.Center,

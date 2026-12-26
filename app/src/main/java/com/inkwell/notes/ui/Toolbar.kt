@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.sp
 fun ToolButton(
     icon: String,
     label: String? = null,
+    description: String? = null,
     selected: Boolean = false,
     enabled: Boolean = true,
     width: Dp = 52.dp,
@@ -40,6 +42,7 @@ fun ToolButton(
     Column(
         Modifier
             .width(width)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .then(
                 if (selected) {
@@ -55,7 +58,7 @@ fun ToolButton(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            InkIcon(icon, size = 21.dp, alpha = alpha)
+            InkIcon(icon, size = 21.dp, alpha = alpha, description = description ?: label)
         }
         if (label != null) {
             Text(

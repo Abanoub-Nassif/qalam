@@ -24,22 +24,34 @@ android {
     }
 
     signingConfigs {
-        // One key for every build, kept in the repo so each release installs over the last one.
-        // It is a self-signed test key, not a Play key: see README before publishing anywhere.
-        create("inkwell") {
-            storeFile = rootProject.file("keystore/inkwell.p12")
-            storePassword = "inkwell-signing"
-            keyAlias = "inkwell"
-            keyPassword = "inkwell-signing"
+        // Development builds use a throwaway key committed to the repo: these APKs are never
+        // shipped, and anyone rebuilding them gets the same signature, which is fine.
+        create("dev") {
+            storeFile = rootProject.file("keystore/dev.p12")
+            storePassword = "inkwell-dev"
+            keyAlias = "inkwell-dev"
+            keyPassword = "inkwell-dev"
+        }
+        // Shipped builds use a private key that only exists in CI secrets. Nothing about it is in
+        // the repository: the workflow writes it to a temp file and points INKWELL_KEYSTORE at it.
+        create("release") {
+            val store = System.getenv("INKWELL_KEYSTORE")
+            if (!store.isNullOrBlank() && File(store).exists()) {
+                storeFile = File(store)
+                storePassword = System.getenv("INKWELL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("INKWELL_KEY_ALIAS") ?: "inkwell"
+                keyPassword = System.getenv("INKWELL_KEY_PASSWORD") ?: System.getenv("INKWELL_KEYSTORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("inkwell")
+            signingConfig = signingConfigs.getByName("dev")
         }
         release {
-            signingConfig = signingConfigs.getByName("inkwell")
+            // Only signed when the CI secret is present; an unsigned release is never shipped.
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

@@ -13,6 +13,11 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      INKWELL_KEYSTORE_B64: ${{ secrets.INKWELL_KEYSTORE_B64 }}
+      INKWELL_KEYSTORE_PASSWORD: ${{ secrets.INKWELL_KEYSTORE_PASSWORD }}
+      INKWELL_KEY_ALIAS: ${{ secrets.INKWELL_KEY_ALIAS }}
+      INKWELL_KEY_PASSWORD: ${{ secrets.INKWELL_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -27,10 +32,16 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Unpack the release signing key
+        if: ${{ env.INKWELL_KEYSTORE_B64 != '' }}
+        run: |
+          echo "$INKWELL_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/inkwell-release.p12"
+          echo "INKWELL_KEYSTORE=$RUNNER_TEMP/inkwell-release.p12" >> "$GITHUB_ENV"
+
       - name: Build the APK (one file, both ABIs)
         run: |
           set -o pipefail
-          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
+          gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
 
       - name: Build errors
         if: failure()
@@ -78,7 +89,11 @@ jobs:
             echo '```'
             APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
             if [ -n "$APKSIGNER" ]; then
-              "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk 2>/dev/null | grep -i "SHA-256" || echo "apksigner found no certificate"
+              for apk in app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/debug/app-debug.apk; do
+                [ -f "$apk" ] || continue
+                echo "$apk"
+                "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null | grep -i "SHA-256" || echo "  no certificate"
+              done
             else
               echo "apksigner not found"
             fi
@@ -89,12 +104,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: inkwell-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
 
       - name: Attach the APK to the release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/*.apk
+          files: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
           generate_release_notes: true
