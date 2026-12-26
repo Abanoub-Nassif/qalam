@@ -32,17 +32,50 @@ class GeminiClient(private val settings: Settings) {
     suspend fun transcribe(audio: File): String {
         if (!configured()) throw Failure("مفتاح Gemini مش متسجل. سجّله من الإعدادات.")
         if (!audio.exists()) throw Failure("ملف التسجيل مش موجود.")
-        if (audio.length() > MAX_INLINE) throw Failure("التسجيل أطول من الحد المسموح للتفريغ المباشر.")
-        val bytes = withContext(Dispatchers.IO) { audio.readBytes() }
-        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        val body = JSONObject().apply {
-            put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().apply {
-                put(JSONObject().put("text", TRANSCRIBE_PROMPT))
-                put(JSONObject().put("inline_data", JSONObject().put("mime_type", mimeFor(audio.name)).put("data", b64)))
-            })))
-            put("generationConfig", JSONObject().put("temperature", 0.1))
+        val parts = withContext(Dispatchers.IO) { splitForUpload(audio) }
+        if (parts.isEmpty()) throw Failure("ملف التسجيل فاضي.")
+        val pieces = mutableListOf<String>()
+        for (part in parts) {
+            val b64 = Base64.encodeToString(part, Base64.NO_WRAP)
+            val body = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().apply {
+                    put(JSONObject().put("text", TRANSCRIBE_PROMPT))
+                    put(JSONObject().put("inline_data", JSONObject().put("mime_type", mimeFor(audio.name)).put("data", b64)))
+                })))
+                put("generationConfig", JSONObject().put("temperature", 0.1))
+            }
+            pieces += call(body).trim()
         }
-        return call(body)
+        return pieces.filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
+    /**
+     * Cuts the audio into pieces small enough to send inline. ADTS frames stand on their own, so a
+     * cut on a frame boundary gives Gemini a playable piece; we scan forward for the next sync word
+     * instead of splitting blindly.
+     */
+    private fun splitForUpload(audio: File): List<ByteArray> {
+        val length = audio.length()
+        if (length <= MAX_INLINE) return listOf(audio.readBytes())
+        val all = audio.readBytes()
+        val pieces = mutableListOf<ByteArray>()
+        var start = 0
+        while (start < all.size) {
+            var end = minOf(start + MAX_INLINE, all.size)
+            if (end < all.size) {
+                // Walk back to the last ADTS sync word so no frame is cut in half.
+                var probe = end
+                val floor = maxOf(start, end - 8192)
+                while (probe > floor) {
+                    if (all[probe].toInt() and 0xFF == 0xFF && (all[probe + 1].toInt() and 0xF0) == 0xF0) break
+                    probe--
+                }
+                if (probe > floor) end = probe
+            }
+            pieces += all.copyOfRange(start, end)
+            start = end
+        }
+        return pieces
     }
 
     suspend fun minutes(transcript: String): Minutes {
@@ -143,7 +176,8 @@ class GeminiClient(private val settings: Settings) {
     }
 
     companion object {
-        private const val MAX_INLINE = 18L * 1024 * 1024
+        // Pieces go up to 6 MiB: base64 adds a third, and a 32-bit phone has to hold both.
+        private const val MAX_INLINE = 6L * 1024 * 1024
         private const val TRANSCRIBE_PROMPT =
             "فرّغ التسجيل الصوتي ده بالحرف بنفس اللغة المنطوقة (عربي غالبًا). اكتب النص فقط من غير أي تعليق أو عناوين."
         private val MINUTES_PROMPT = """
