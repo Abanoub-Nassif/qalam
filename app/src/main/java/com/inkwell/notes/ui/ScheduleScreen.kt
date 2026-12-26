@@ -1,5 +1,8 @@
 package com.inkwell.notes.ui
 
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +31,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import com.inkwell.notes.data.Reminders
 import com.inkwell.notes.data.Repeat
 import com.inkwell.notes.data.TaskItem
 import java.text.SimpleDateFormat
@@ -40,6 +45,11 @@ import java.util.UUID
 fun ScheduleScreen(state: AppState) {
     var adding by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    // Asked the first time a task is created, not on the first launch: by then a reminder means
+    // something to the person reading it.
+    var askForNotifications by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val open = state.tasks.filter { !it.done }
     val done = state.tasks.filter { it.done }
@@ -81,6 +91,18 @@ fun ScheduleScreen(state: AppState) {
         }
     }
 
+    if (askForNotifications) {
+        NotificationsDialog(
+            onAllow = {
+                askForNotifications = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onDismiss = { askForNotifications = false },
+        )
+    }
+
     if (adding) {
         AlertDialog(
             onDismissRequest = { adding = false },
@@ -89,6 +111,11 @@ fun ScheduleScreen(state: AppState) {
                     val t = title.trim()
                     if (t.isNotEmpty()) {
                         state.upsertTask(TaskItem(id = UUID.randomUUID().toString(), title = t, dueAt = System.currentTimeMillis()))
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !Reminders.notificationsAllowed(context)
+                        ) {
+                            askForNotifications = true
+                        }
                     }
                     title = ""
                     adding = false
@@ -99,6 +126,22 @@ fun ScheduleScreen(state: AppState) {
             text = { OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true) },
         )
     }
+}
+
+@Composable
+private fun NotificationsDialog(onAllow: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تنبيه المهام", fontSize = 16.sp) },
+        text = {
+            Text(
+                "لو سمحت للتنبيهات، هيوصلك إشعار في ميعاد كل مهمة، وبيفضل شغال بعد ما تقفل التطبيق أو تعيد تشغيل الموبايل.",
+                fontSize = 13.sp,
+            )
+        },
+        confirmButton = { TextButton(onClick = onAllow) { Text("اسمح") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("مش دلوقتي") } },
+    )
 }
 
 @Composable

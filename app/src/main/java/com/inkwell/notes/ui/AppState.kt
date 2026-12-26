@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.inkwell.notes.ai.GeminiClient
 import com.inkwell.notes.data.Note
 import com.inkwell.notes.data.NoteStore
+import com.inkwell.notes.data.Reminders
 import com.inkwell.notes.data.Recorder
 import com.inkwell.notes.data.Bookmark
 import com.inkwell.notes.data.ReaderStore
@@ -101,6 +102,7 @@ class AppState(private val context: Context) {
         recordings.clear()
         recordings.addAll(recordingStore.all())
         if (recovered.isNotEmpty()) recoveredCount = recovered.size
+        runCatching { Reminders.rescheduleAll(context, tasks) }
     }
 
     fun note(id: String): Note? = notes.firstOrNull { it.id == id }
@@ -207,10 +209,13 @@ class AppState(private val context: Context) {
         }
         tasks.clear()
         tasks.addAll(taskStore.upsert(settled))
+        // The alarm follows the task: moved, repeated or ticked, the old one is replaced.
+        runCatching { Reminders.schedule(context, settled) }
     }
 
     fun deleteTask(id: String) {
         tasks.clear()
         tasks.addAll(taskStore.delete(id))
+        runCatching { Reminders.cancel(context, id) }
     }
 }
