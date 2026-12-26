@@ -79,11 +79,12 @@ fun RecordScreen(state: AppState, note: Note) {
         val recording = Recording(
             id = id,
             noteId = note.id,
-            path = File(dir, "$id.m4a").absolutePath,
+            path = File(dir, "$id.aac").absolutePath,
             createdAt = startedAt,
             durationMs = if (startedAt > 0) System.currentTimeMillis() - startedAt else 0L,
         )
         state.saveRecording(recording)
+        state.finishRecording(id)
         currentId = null
         startedAt = 0L
         elapsed = 0L
@@ -99,15 +100,18 @@ fun RecordScreen(state: AppState, note: Note) {
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
         try {
             rec.setAudioSource(MediaRecorder.AudioSource.MIC)
-            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            // ADTS frames stand on their own, so a recording cut off by a crash or a kill is still
+            // playable and still transcribes. An MP4 would lose its moov atom and be unreadable.
+            rec.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
             rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             rec.setAudioSamplingRate(44100)
             rec.setAudioEncodingBitRate(96000)
-            rec.setOutputFile(File(dir, "$id.m4a").absolutePath)
+            rec.setOutputFile(File(dir, "$id.aac").absolutePath)
             rec.prepare()
             rec.start()
             recorder = rec
             currentId = id
+            state.beginRecording(id, note.id)
             startedAt = System.currentTimeMillis()
             elapsed = 0L
         } catch (t: Throwable) {
@@ -196,6 +200,18 @@ fun RecordScreen(state: AppState, note: Note) {
                     .clickable { if (recorder == null) start() else stop() },
                 contentAlignment = Alignment.Center,
             ) { Text(if (recorder == null) "ابدأ" else "وقف", color = PaperCard, fontSize = 14.sp) }
+        }
+
+        if (state.recoveredCount > 0) {
+            CardBox(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    InkIcon("check", size = 18.dp, alpha = 0.7f)
+                    Text(
+                        "لقيت ${state.recoveredCount} تسجيل اتقطع (التطبيق اتقفل أثناءه) واستعدته. شغّله أو فرّغه.",
+                        fontSize = 12.sp, color = InkBlack, modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
         }
 
         if (!note.transcript.isNullOrBlank()) {

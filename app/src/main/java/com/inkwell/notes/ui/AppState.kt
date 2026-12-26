@@ -42,6 +42,7 @@ class AppState(context: Context) {
     val recordings = mutableStateListOf<Recording>()
 
     var screen by mutableStateOf<Screen>(Screen.Home)
+    var recoveredCount by mutableStateOf(0)
     var query by mutableStateOf("")
     var folder by mutableStateOf("")
 
@@ -54,8 +55,10 @@ class AppState(context: Context) {
         notes.addAll(noteStore.loadAll())
         tasks.clear()
         tasks.addAll(taskStore.all())
+        val recovered = runCatching { recordingStore.recoverPending() }.getOrDefault(emptyList())
         recordings.clear()
         recordings.addAll(recordingStore.all())
+        if (recovered.isNotEmpty()) recoveredCount = recovered.size
     }
 
     fun note(id: String): Note? = notes.firstOrNull { it.id == id }
@@ -87,6 +90,10 @@ class AppState(context: Context) {
     }
 
     fun folders(): List<String> = notes.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
+
+    fun beginRecording(id: String, noteId: String) = recordingStore.beginPending(id, noteId)
+
+    fun finishRecording(id: String) = recordingStore.finishPending(id)
 
     fun saveRecording(recording: Recording) {
         recordingStore.save(recording)
