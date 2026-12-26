@@ -32,6 +32,30 @@ class Settings(context: Context) {
         get() = prefs.getInt("reading_font", 17)
         set(value) = prefs.edit().putInt("reading_font", value).apply()
 
+    /** Salt and hash of the PIN. Empty means the app opens straight away. */
+    var pinSalt: String
+        get() = prefs.getString("pin_salt", "").orEmpty()
+        set(value) = prefs.edit().putString("pin_salt", value).apply()
+
+    var pinHash: String
+        get() = prefs.getString("pin_hash", "").orEmpty()
+        set(value) = prefs.edit().putString("pin_hash", value).apply()
+
+    val hasPin: Boolean get() = pinHash.isNotEmpty() && pinSalt.isNotEmpty()
+
+    fun setPin(pin: String) {
+        val salt = Lock.newSalt()
+        pinSalt = salt
+        pinHash = Lock.hash(pin, salt)
+    }
+
+    fun clearPin() {
+        pinSalt = ""
+        pinHash = ""
+    }
+
+    fun pinMatches(pin: String): Boolean = Lock.matches(pin, pinSalt, pinHash)
+
     companion object {
         const val DEFAULT_MODEL = "gemini-2.5-flash"
     }

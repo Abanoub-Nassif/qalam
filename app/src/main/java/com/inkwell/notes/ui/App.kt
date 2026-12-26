@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +44,16 @@ private val NAV = listOf(
 fun InkwellApp() {
     val context = LocalContext.current
     val state = remember { AppState(context) }
+    // A PIN keeps the app shut until it is entered, once per launch.
+    var unlocked by remember { mutableStateOf(!state.settings.hasPin) }
+
+    if (!unlocked) {
+        LockScreen(
+            onUnlock = { unlocked = true },
+            onCheck = { pin -> state.settings.pinMatches(pin) },
+        )
+        return
+    }
 
     BackHandler(enabled = state.screen != Screen.Home) {
         state.screen = Screen.Home

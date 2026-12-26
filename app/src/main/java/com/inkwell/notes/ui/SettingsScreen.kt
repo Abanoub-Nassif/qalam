@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import com.inkwell.notes.data.Backup
 import com.inkwell.notes.data.BackupPreview
+import com.inkwell.notes.data.Lock
 
 @Composable
 fun SettingsScreen(state: AppState) {
@@ -44,6 +45,10 @@ fun SettingsScreen(state: AppState) {
     // Reading and checking a backup happens off the main thread: a big file on a slow provider
     // must not freeze the screen.
     var working by remember { mutableStateOf(false) }
+    var pinDialog by remember { mutableStateOf(false) }
+    var pinDraft by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var hasPin by remember { mutableStateOf(state.settings.hasPin) }
     var checking by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
@@ -110,6 +115,19 @@ fun SettingsScreen(state: AppState) {
                     if (!working) openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillIcon(if (hasPin) "غيّر الـPIN" else "حط PIN", "check", enabled = true) {
+                    pinDraft = ""
+                    pinError = null
+                    pinDialog = true
+                }
+                if (hasPin) {
+                    PillIcon("شيل القفل", "trash", enabled = true) {
+                        state.settings.clearPin()
+                        hasPin = false
+                    }
+                }
+            }
             if (working) {
                 Text("بيشتغل…", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.6f))
             }
@@ -123,6 +141,44 @@ fun SettingsScreen(state: AppState) {
             Text("الموديل الافتراضي: ${Settings.DEFAULT_MODEL}", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f))
             Text("الإصدار ${com.inkwell.notes.BuildConfig.VERSION_NAME}", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f), fontWeight = FontWeight.Medium)
         }
+    }
+
+    if (pinDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pinDialog = false },
+            title = { Text(if (hasPin) "تغيير الـPIN" else "قفل التطبيق", fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("من ٤ لـ٨ أرقام. هيتطلب كل مرة تفتح التطبيق.", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f))
+                    OutlinedTextField(
+                        value = pinDraft,
+                        onValueChange = { value ->
+                            if (value.length <= 8 && value.all { it.isDigit() }) {
+                                pinDraft = value
+                                pinError = null
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    pinError?.let { Text(it, fontSize = 11.sp, color = InkBlack.copy(alpha = 0.7f)) }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    if (!Lock.acceptable(pinDraft)) {
+                        pinError = "لازم من ٤ لـ٨ أرقام"
+                    } else {
+                        state.settings.setPin(pinDraft)
+                        hasPin = true
+                        pinDialog = false
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pinDialog = false }) { Text("بلاش") }
+            },
+        )
     }
 
     pendingRestore?.let { uri ->
