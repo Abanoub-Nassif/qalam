@@ -13,9 +13,6 @@ import com.inkwell.notes.data.Bookmark
 import com.inkwell.notes.data.ReaderStore
 import com.inkwell.notes.data.Repeat
 import com.inkwell.notes.data.Recording
-import com.inkwell.notes.data.Bookmark
-import com.inkwell.notes.data.ReaderStore
-import com.inkwell.notes.data.Repeat
 import com.inkwell.notes.data.RecordingStore
 import com.inkwell.notes.data.Settings
 import com.inkwell.notes.data.TaskItem
