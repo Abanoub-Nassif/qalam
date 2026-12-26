@@ -43,8 +43,18 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Render every screen at 360x800dp
-        continue-on-error: true
-        run: gradle :app:recordPaparazziDebug --no-daemon
+        run: |
+          set -o pipefail
+          if gradle :app:recordPaparazziDebug --no-daemon --stacktrace 2>&1 | tee /tmp/pap.log; then
+            echo "rendered"
+          else
+            {
+              echo '### Screenshot errors'
+              echo '```'
+              grep -E "^e: |error:|What went wrong|Caused by|FAILED|Execution failed" /tmp/pap.log | head -30
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Publish the rendered screens
         if: always()
