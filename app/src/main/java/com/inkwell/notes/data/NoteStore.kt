@@ -17,7 +17,14 @@ class NoteStore(private val dir: File) {
     }
 
     fun save(note: Note) {
-        File(dir, note.id + ".json").writeText(NoteCodec.toJson(note))
+        // Write beside the real file and swap it in, so an interrupted save cannot truncate a note.
+        val target = File(dir, note.id + ".json")
+        val temp = File(dir, note.id + ".json.tmp")
+        temp.writeText(NoteCodec.toJson(note))
+        if (!temp.renameTo(target)) {
+            target.writeText(temp.readText())
+            temp.delete()
+        }
     }
 
     fun delete(note: Note) {

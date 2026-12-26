@@ -84,8 +84,10 @@ class GeminiClient(private val settings: Settings) {
 
     private suspend fun call(body: JSONObject): String = withContext(Dispatchers.IO) {
         val model = settings.geminiModel.ifBlank { Settings.DEFAULT_MODEL }
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${settings.geminiKey}")
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val conn = (url.openConnection() as HttpURLConnection).apply {
+            // The key travels in a header: URLs end up in logs and crash reports.
+            setRequestProperty("x-goog-api-key", settings.geminiKey)
             requestMethod = "POST"
             connectTimeout = 20000
             readTimeout = 120000
