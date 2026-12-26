@@ -5,6 +5,7 @@ import com.inkwell.notes.ink.InkShape
 import com.inkwell.notes.ink.InkStroke
 import com.inkwell.notes.ink.InkTool
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,7 +48,7 @@ class NoteCodecTest {
         free.add(9f, 9f, 3f)
 
         val back = NoteCodec.fromJson(NoteCodec.toJson(noteWith(free)))!!
-        assertEquals(null, back.pages.first().strokes.first().shape)
+        assertNull(back.pages.first().strokes.first().shape)
     }
 
     @Test
