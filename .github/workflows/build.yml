@@ -92,6 +92,7 @@ jobs:
   # never on a pull request or a manual dispatch of a branch, so the key is never exposed to code
   # that came in from outside.
   signed:
+    needs: check
     # Only our own main branch and release tags. A push to any other branch is treated like a pull
     # request: it gets checked, never signed.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
@@ -192,7 +193,7 @@ jobs:
 
   # A tag is the only thing that becomes a release, and it carries the signed release APK alone.
   release:
-    needs: signed
+    needs: [ check, signed ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

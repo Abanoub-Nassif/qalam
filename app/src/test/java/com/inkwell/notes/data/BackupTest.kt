@@ -479,4 +479,35 @@ class BackupTest {
         worker.join(10_000)
         assertFalse(worker.isAlive)
     }
+
+    @Test
+    fun rejectsANoteWhoseMinutesAreBroken() {
+        val zip = archiveOf(listOf("notes/m1.json" to """{"id":"m1","minutes":"oops"}""".toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsATaskFileThatIsNotAnArray() {
+        val zip = archiveOf(listOf("tasks/tasks.json" to """{"id":"t1"}""".toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsATaskThatWouldVanishOnRestore() {
+        val zip = archiveOf(listOf("tasks/tasks.json" to """[{"title":"no id"}]""".toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun acceptsAHealthyNoteAndTaskSet() {
+        val zip = archiveOf(
+            listOf(
+                "notes/n1.json" to """{"id":"n1","title":"x"}""".toByteArray(),
+                "tasks/tasks.json" to """[{"id":"t1","title":"y"}]""".toByteArray(),
+            )
+        )
+        val preview = BackupEngine(dir()).inspect(ByteArrayInputStream(zip))
+        assertEquals(1, preview.notes)
+        assertEquals(1, preview.tasks)
+    }
 }

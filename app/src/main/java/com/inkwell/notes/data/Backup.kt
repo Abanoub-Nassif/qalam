@@ -296,19 +296,23 @@ class BackupEngine(
     private fun validate(staging: File, entries: List<BackupEntry>) {
         val noteIds = mutableSetOf<String>()
         for (entry in entries.filter { it.isNote() }) {
-            val note = runCatching { JSONObject(File(staging, entry.path).readText()) }.getOrNull()
+            // The note has to read back through the same codec the app uses, minutes and all.
+            val note = NoteCodec.fromJson(File(staging, entry.path).readText())
                 ?: throw BackupException("«${entry.name}» مش ملف ملاحظة سليم")
-            val id = note.optString("id")
-            if (id.isEmpty()) throw BackupException("ملاحظة من غير معرّف: ${entry.name}")
-            if (id != entry.name.removeSuffix(".json")) {
+            if (note.id != entry.name.removeSuffix(".json")) {
                 throw BackupException("ملف «${entry.name}» جواه ملاحظة تانية — النسخة مخلوطة")
             }
-            if (!noteIds.add(id)) throw BackupException("ملاحظة مكررة في النسخة: $id")
+            if (note.pageCount < 1) throw BackupException("«${entry.name}» ملاحظة من غير صفحات")
+            if (!noteIds.add(note.id)) throw BackupException("ملاحظة مكررة في النسخة: ${note.id}")
         }
         for (entry in entries.filter { it.isTask() }) {
             val text = File(staging, entry.path).readText()
-            val readable = runCatching { JSONArray(text) }.isSuccess || runCatching { JSONObject(text) }.isSuccess
-            if (!readable) throw BackupException("«${entry.name}» مش JSON سليم")
+            val array = runCatching { JSONArray(text) }.getOrNull()
+                ?: throw BackupException("«${entry.name}» مش ملف مهام سليم")
+            // Every task has to survive the codec: a dropped item would vanish on restore.
+            if (TaskCodec.fromJson(text).size != array.length()) {
+                throw BackupException("«${entry.name}» فيه مهمة مش سليمة")
+            }
         }
         val audio = entries.filter { it.folder == "recordings" && !it.name.endsWith(".json") }
             .map { it.name }.toSet()
