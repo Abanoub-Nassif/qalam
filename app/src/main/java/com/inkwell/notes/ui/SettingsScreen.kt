@@ -1,5 +1,7 @@
 package com.inkwell.notes.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +22,38 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.inkwell.notes.data.Settings
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalContext
+import com.inkwell.notes.data.Backup
 
 @Composable
 fun SettingsScreen(state: AppState) {
     var key by remember { mutableStateOf(state.settings.geminiKey) }
     var model by remember { mutableStateOf(state.settings.geminiModel) }
     var font by remember { mutableStateOf(state.settings.readingFontSp) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { Backup.export(context, uri) } }
+                backupMessage = result.fold(
+                    { "النسخة اتعملت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة." },
+                    { "فشل: ${it.message}" },
+                )
+            }
+        }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pendingRestore = uri
+    }
     var saved by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Paper)) {
@@ -64,6 +92,17 @@ fun SettingsScreen(state: AppState) {
                     saved = true
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillIcon("نسخة احتياطية", "share", enabled = true) {
+                    createBackup.launch(Backup.suggestedName())
+                }
+                PillIcon("استعادة", "undo", enabled = true) {
+                    openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                }
+            }
+            backupMessage?.let {
+                Text(it, fontSize = 11.sp, color = InkBlack.copy(alpha = 0.6f))
+            }
             Text(
                 "التفريغ والمحاضر والمساعد بيستخدموا Gemini. المفتاح مش بيتحط في الريبو ولا بيتبعت لأي حاجة غير جوجل.",
                 fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f),
@@ -71,5 +110,37 @@ fun SettingsScreen(state: AppState) {
             Text("الموديل الافتراضي: ${Settings.DEFAULT_MODEL}", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f))
             Text("الإصدار ${com.inkwell.notes.BuildConfig.VERSION_NAME}", fontSize = 11.sp, color = InkBlack.copy(alpha = 0.4f), fontWeight = FontWeight.Medium)
         }
+    }
+
+    pendingRestore?.let { uri ->
+        val preview = remember(uri) { runCatching { Backup.inspect(context, uri) }.getOrNull() }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("استعادة نسخة", fontSize = 16.sp) },
+            text = {
+                Text(
+                    if (preview == null) "مش قادر أقرا الملف ده."
+                    else "الملف فيه ${preview.notes} ملاحظة و${preview.recordings} تسجيل و${preview.tasks} مهمة.\n\nالاستعادة بتحط الملفات دي مكان اللي موجود دلوقتي. أي ملاحظة بنفس الاسم هتتغيّر.",
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val target = uri
+                    pendingRestore = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching { Backup.restore(context, target) } }
+                        result.onSuccess { state.reload() }
+                        backupMessage = result.fold(
+                            { "اترجعت: ${it.notes} ملاحظة، ${it.recordings} تسجيل، ${it.tasks} مهمة." },
+                            { "فشلت الاستعادة: ${it.message}" },
+                        )
+                    }
+                }) { Text("استعيد") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pendingRestore = null }) { Text("بلاش") }
+            },
+        )
     }
 }
