@@ -116,6 +116,29 @@ fun EditorScreen(state: AppState, note: Note) {
         state.saveNote(note)
     }
 
+    fun recognizePage() {
+        if (busy || strokes.isEmpty()) return
+        busy = true
+        scope.launch {
+            message = try {
+                when (val r = recognizer.recognize(strokes.toList())) {
+                    is RecognitionResult.Text -> {
+                        // Saved with the page, so a search for these words finds the note.
+                        page.recognized = r.value
+                        persist()
+                        r.value
+                    }
+                    RecognitionResult.Empty -> "مفيش كتابة كفاية"
+                    is RecognitionResult.Unavailable -> r.reason
+                }
+            } catch (t: Throwable) {
+                t.message ?: "التعرف فشل"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val saved = state.saveImage(uri)
@@ -168,7 +191,6 @@ fun EditorScreen(state: AppState, note: Note) {
                     selection = emptyList()
                 }
             }
-            item { ToolButton("check", "قلم بس", penOnly) { penOnly = !penOnly; state.settings.penOnly = penOnly } }
             item { ToolDivider() }
             item { ToolButton("undo", "تراجع", enabled = strokes.isNotEmpty()) { strokes.removeLastOrNull()?.let { redo.add(it); persist() } } }
             item { ToolButton("redo", "إعادة", enabled = redo.isNotEmpty()) { redo.removeLastOrNull()?.let { strokes.add(it); persist() } } }
@@ -334,7 +356,7 @@ fun EditorScreen(state: AppState, note: Note) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            TextLink("نص") {
+            TextLink("كتابة") {
                 val added = NoteText(x = 40f, y = 60f + page.texts.size * 70f, text = "")
                 page.texts.add(added)
                 draftText = ""
@@ -349,27 +371,6 @@ fun EditorScreen(state: AppState, note: Note) {
             TextLink("السابق", enabled = pageIndex > 0) { if (pageIndex > 0) pageIndex-- }
             TextLink("التالي", enabled = pageIndex < note.pages.lastIndex) { if (pageIndex < note.pages.lastIndex) pageIndex++ }
             Box(Modifier.weight(1f))
-            TextLink(if (busy) "..." else "لنص", enabled = !busy && strokes.isNotEmpty()) {
-                busy = true
-                scope.launch {
-                    message = try {
-                        when (val r = recognizer.recognize(strokes.toList())) {
-                            is RecognitionResult.Text -> {
-                                // Saved with the page, so a search for these words finds the note.
-                                page.recognized = r.value
-                                persist()
-                                r.value
-                            }
-                            RecognitionResult.Empty -> "مفيش كتابة كفاية"
-                            is RecognitionResult.Unavailable -> r.reason
-                        }
-                    } catch (t: Throwable) {
-                        t.message ?: "التعرف فشل"
-                    } finally {
-                        busy = false
-                    }
-                }
-            }
         }
     }
 
@@ -467,6 +468,10 @@ fun EditorScreen(state: AppState, note: Note) {
                     }
                 }
             },
+            penOnly = penOnly,
+            onPenOnly = { value -> penOnly = value; state.settings.penOnly = value },
+            onRecognize = { showTools = false; recognizePage() },
+            recognizeEnabled = !busy && strokes.isNotEmpty(),
             onExport = {
                 showTools = false
                 if (!busy) {
@@ -528,6 +533,10 @@ private fun ToolsSheet(
     onAssistant: () -> Unit,
     onExport: () -> Unit,
     onExportWord: () -> Unit,
+    penOnly: Boolean,
+    onPenOnly: (Boolean) -> Unit,
+    onRecognize: () -> Unit,
+    recognizeEnabled: Boolean,
 ) {
     AlertDialog(
         onDismissRequest = onClose,
@@ -548,6 +557,15 @@ private fun ToolsSheet(
                     ChipIcon("عنوان", "title", note.marker == NoteMarker.HEADING) { onMarker(NoteMarker.HEADING) }
                     ChipIcon("مهمة", "check", note.marker == NoteMarker.TASK) { onMarker(NoteMarker.TASK) }
                     ChipIcon("نجمة", "star", note.marker == NoteMarker.STAR) { onMarker(NoteMarker.STAR) }
+                }
+                Text("الكتابة", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("بالقلم بس", penOnly) { onPenOnly(!penOnly) }
+                    if (recognizeEnabled) {
+                        ChipIcon("تحويل لنص", "sparkle", false, onRecognize)
+                    } else {
+                        Chip("تحويل لنص", false) { }
+                    }
                 }
                 Text("الأدوات", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
