@@ -99,10 +99,6 @@ fun RecordScreen(state: AppState, note: Note) {
         if (recording != null) message = "التسجيل اتحفظ."
     }
 
-    fun transcribe(recording: Recording) {
-        state.withConsent { runTranscription(recording) }
-    }
-
     fun play(recording: Recording) {
         if (playing == recording.id) {
             runCatching { player?.stop() }
@@ -125,19 +121,21 @@ fun RecordScreen(state: AppState, note: Note) {
         }.onFailure { message = "مش قادر أشغّل التسجيل." }
     }
 
-    fun runTranscription(recording: Recording) {
-        busy = true
-        scope.launch {
-            runCatching { state.gemini.transcribe(File(recording.path)) }
-                .onSuccess {
-                    recording.transcript = it
-                    state.updateRecording(recording)
-                    note.transcript = it
-                    state.saveNote(note)
-                    message = "التفريغ جاهز."
-                }
-                .onFailure { message = it.message ?: "فشل التفريغ." }
-            busy = false
+    fun transcribe(recording: Recording) {
+        state.withConsent {
+            busy = true
+            scope.launch {
+                runCatching { state.gemini.transcribe(File(recording.path)) }
+                    .onSuccess {
+                        recording.transcript = it
+                        state.updateRecording(recording)
+                        note.transcript = it
+                        state.saveNote(note)
+                        message = "التفريغ جاهز."
+                    }
+                    .onFailure { message = it.message ?: "فشل التفريغ." }
+                busy = false
+            }
         }
     }
 
