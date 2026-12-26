@@ -12,9 +12,11 @@ import com.inkwell.notes.data.NoteStore
 import com.inkwell.notes.data.Recorder
 import com.inkwell.notes.data.Bookmark
 import com.inkwell.notes.data.ReaderStore
+import com.inkwell.notes.data.Repeat
 import com.inkwell.notes.data.Recording
 import com.inkwell.notes.data.Bookmark
 import com.inkwell.notes.data.ReaderStore
+import com.inkwell.notes.data.Repeat
 import com.inkwell.notes.data.RecordingStore
 import com.inkwell.notes.data.Settings
 import com.inkwell.notes.data.TaskItem
@@ -188,8 +190,16 @@ class AppState(private val context: Context) {
     fun recordingsFor(noteId: String): List<Recording> = recordings.filter { it.noteId == noteId }
 
     fun upsertTask(task: TaskItem) {
+        // A task that repeats never piles up copies: ticking it moves it to its next turn.
+        val settled = if (task.done && task.repeat != Repeat.NONE) {
+            task.done = false
+            task.dueAt = Repeat.next(task.repeat, task.dueAt)
+            task
+        } else {
+            task
+        }
         tasks.clear()
-        tasks.addAll(taskStore.upsert(task))
+        tasks.addAll(taskStore.upsert(settled))
     }
 
     fun deleteTask(id: String) {

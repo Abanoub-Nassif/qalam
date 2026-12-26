@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.inkwell.notes.data.Repeat
 import com.inkwell.notes.data.TaskItem
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -146,13 +147,30 @@ private fun TaskRow(state: AppState, task: TaskItem) {
                     .clickable { state.upsertTask(task.copy(done = !task.done)) }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) { InkIcon("check", size = 18.dp, alpha = if (task.done) 0.85f else 0.22f) }
-            Text(
-                task.title,
-                fontSize = 13.sp,
-                fontWeight = if (task.focus) FontWeight.SemiBold else FontWeight.Normal,
-                color = InkBlack.copy(alpha = if (task.done) 0.45f else 0.9f),
-                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    task.title,
+                    fontSize = 13.sp,
+                    fontWeight = if (task.focus) FontWeight.SemiBold else FontWeight.Normal,
+                    color = InkBlack.copy(alpha = if (task.done) 0.45f else 0.9f),
+                )
+                Row(
+                    Modifier.clickable {
+                        state.upsertTask(task.copy(repeat = Repeat.cycle(task.repeat)))
+                    }.padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    InkIcon("redo", size = 12.dp, alpha = 0.35f)
+                    Text(
+                        Repeat.label(task.repeat),
+                        fontSize = 10.sp,
+                        color = InkBlack.copy(alpha = 0.45f),
+                    )
+                    if (!task.done && task.dueAt in 1 until System.currentTimeMillis()) {
+                        Text("متأخرة", fontSize = 10.sp, color = Color(0xFF9B2C2C).copy(alpha = 0.8f))
+                    }
+                }
+            }
             Box(Modifier.clickable { state.upsertTask(task.copy(focus = !task.focus)) }.padding(6.dp)) {
                 InkIcon("star", size = 18.dp, alpha = if (task.focus) 0.8f else 0.28f)
             }
