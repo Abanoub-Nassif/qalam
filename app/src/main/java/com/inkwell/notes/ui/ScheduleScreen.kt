@@ -104,7 +104,8 @@ fun ScheduleScreen(state: AppState) {
 private fun MonthStrip(today: Calendar) {
     val cal = today.clone() as Calendar
     cal.set(Calendar.DAY_OF_MONTH, 1)
-    val firstDow = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+    // Saturday is the first column here, so Saturday (7) is offset 0.
+    val firstDow = cal.get(Calendar.DAY_OF_WEEK) % 7
     val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
     val cells = List(firstDow) { 0 } + (1..days).toList()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

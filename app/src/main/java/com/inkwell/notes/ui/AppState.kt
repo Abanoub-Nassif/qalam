@@ -29,7 +29,7 @@ sealed class Screen {
 }
 
 /** One place for the stores and the lists the screens share. */
-class AppState(context: Context) {
+class AppState(private val context: Context) {
 
     val settings = Settings(context)
     val gemini = GeminiClient(settings)
@@ -93,6 +93,12 @@ class AppState(context: Context) {
         notes.removeAll { it.id == note.id }
         recordings.filter { it.noteId == note.id }.forEach { recordingStore.delete(it) }
         recordings.removeAll { it.noteId == note.id }
+        // The audio is gone; the exported PDF/Word copies of the same note should not survive it.
+        runCatching {
+            val dir = java.io.File(context.getExternalFilesDir(null) ?: context.filesDir, "exports")
+            val prefix = Export.safeName(note.title)
+            dir.listFiles { f -> f.name.startsWith(prefix) }?.forEach { it.delete() }
+        }
     }
 
     fun folders(): List<String> = notes.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()

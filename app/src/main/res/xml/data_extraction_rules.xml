@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ splits backup from device-to-device transfer; both are closed here. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="notes/" />
+        <exclude domain="file" path="recordings/" />
+        <exclude domain="file" path="tasks/" />
+        <exclude domain="sharedpref" path="inkwell.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="notes/" />
+        <exclude domain="file" path="recordings/" />
+        <exclude domain="file" path="tasks/" />
+        <exclude domain="sharedpref" path="inkwell.xml" />
+    </device-transfer>
+</data-extraction-rules>

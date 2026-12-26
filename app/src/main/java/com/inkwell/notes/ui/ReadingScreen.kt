@@ -25,6 +25,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +39,8 @@ import kotlinx.coroutines.launch
 import org.readium.r2.shared.publication.Publication
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
+
+private const val MAX_PAGE_PX = 2000f
 
 @Composable
 fun ReadingScreen(state: AppState) {
@@ -53,18 +57,32 @@ fun ReadingScreen(state: AppState) {
     val scope = rememberCoroutineScope()
 
     fun renderPage(uri: Uri, page: Int) {
-        runCatching {
-            val fd: ParcelFileDescriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return
-            val renderer = PdfRenderer(fd)
-            pages = renderer.pageCount
-            val safe = page.coerceIn(0, renderer.pageCount - 1)
-            val p = renderer.openPage(safe)
-            val bmp = Bitmap.createBitmap(p.width * 2, p.height * 2, Bitmap.Config.ARGB_8888)
-            bmp.eraseColor(android.graphics.Color.WHITE)
-            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            p.close()
-            renderer.close()
-            fd.close()
+        // Rendering a page is heavy: it runs off the UI thread and the bitmap is capped so a big
+        // PDF cannot allocate its way out of memory on a small phone.
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fd: ParcelFileDescriptor = context.contentResolver.openFileDescriptor(uri, "r")
+                        ?: return@runCatching null
+                    PdfRenderer(fd).use { renderer ->
+                        val count = renderer.pageCount
+                        val safe = page.coerceIn(0, count - 1)
+                        renderer.openPage(safe).use { p ->
+                            val scale = minOf(2f, MAX_PAGE_PX.toFloat() / p.width.coerceAtLeast(1))
+                            val bmp = Bitmap.createBitmap(
+                                (p.width * scale).toInt().coerceAtLeast(1),
+                                (p.height * scale).toInt().coerceAtLeast(1),
+                                Bitmap.Config.ARGB_8888,
+                            )
+                            bmp.eraseColor(android.graphics.Color.WHITE)
+                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            Triple(count, safe, bmp)
+                        }
+                    }
+                }.getOrNull()
+            }
+            val (count, safe, bmp) = result ?: return@launch
+            pages = count
             index = safe
             bitmap = bmp
         }

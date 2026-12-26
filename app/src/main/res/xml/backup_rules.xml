@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notes and recordings are the user's private writing: they stay on the device, no cloud backup. -->
+<!-- Notes and recordings are the user's private writing: they stay on the device, no cloud backup.
+     The settings file is "inkwell.xml" (see Settings.kt) and holds the Gemini key. -->
 <full-backup-content>
     <exclude domain="file" path="notes/" />
     <exclude domain="file" path="recordings/" />
     <exclude domain="file" path="tasks/" />
-    <exclude domain="file" path="exports/" />
-    <exclude domain="sharedpref" path="inkwell_settings.xml" />
+    <exclude domain="sharedpref" path="inkwell.xml" />
 </full-backup-content>

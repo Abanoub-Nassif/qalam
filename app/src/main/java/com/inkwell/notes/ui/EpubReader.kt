@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.inkwell.notes.R
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -16,6 +20,7 @@ import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
@@ -50,6 +55,8 @@ object Epub {
 @Composable
 fun EpubView(publication: Publication, fontSp: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    // Remember where the reader is, so changing the font size reopens at the same place.
+    var savedLocator by remember(publication) { mutableStateOf<Locator?>(null) }
     AndroidView(
         modifier = modifier,
         factory = { ctx -> FragmentContainerView(ctx).apply { id = R.id.epub_reader_container } },
@@ -59,11 +66,16 @@ fun EpubView(publication: Publication, fontSp: Int, modifier: Modifier = Modifie
         delay(60)
         val manager = activity.supportFragmentManager
         manager.fragmentFactory = EpubNavigatorFactory(publication).createFragmentFactory(
-            initialLocator = null,
+            initialLocator = savedLocator,
             initialPreferences = EpubPreferences(
                 fontSize = fontSp.toDouble(),
                 publisherStyles = false,
             ),
+            paginationListener = object : EpubNavigatorFragment.PaginationListener {
+                override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
+                    savedLocator = locator
+                }
+            },
         )
         manager.commit {
             replace(R.id.epub_reader_container, EpubNavigatorFragment::class.java, null)

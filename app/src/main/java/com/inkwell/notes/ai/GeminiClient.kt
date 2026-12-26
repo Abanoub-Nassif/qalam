@@ -32,11 +32,14 @@ class GeminiClient(private val settings: Settings) {
     suspend fun transcribe(audio: File): String {
         if (!configured()) throw Failure("مفتاح Gemini مش متسجل. سجّله من الإعدادات.")
         if (!audio.exists()) throw Failure("ملف التسجيل مش موجود.")
-        val parts = withContext(Dispatchers.IO) { splitForUpload(audio) }
-        if (parts.isEmpty()) throw Failure("ملف التسجيل فاضي.")
+        val ranges = withContext(Dispatchers.IO) { chunkRanges(audio) }
+        if (ranges.isEmpty()) throw Failure("ملف التسجيل فاضي.")
         val pieces = mutableListOf<String>()
-        for (part in parts) {
-            val b64 = Base64.encodeToString(part, Base64.NO_WRAP)
+        for ((offset, length) in ranges) {
+            // One piece in memory at a time: a 32-bit phone cannot hold a whole long recording twice.
+            val bytes = withContext(Dispatchers.IO) { readRange(audio, offset, length) }
+                ?: throw Failure("مش قادر أقرا التسجيل.")
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
             val body = JSONObject().apply {
                 put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().apply {
                     put(JSONObject().put("text", TRANSCRIBE_PROMPT))
@@ -50,36 +53,59 @@ class GeminiClient(private val settings: Settings) {
     }
 
     /**
-     * Cuts the audio into pieces small enough to send inline. ADTS frames stand on their own, so a
-     * cut on a frame boundary gives Gemini a playable piece; we scan forward for the next sync word
-     * instead of splitting blindly.
+     * Plans the upload: pieces of at most [MAX_INLINE] bytes, each cut on an ADTS frame boundary so
+     * no frame is split in half, with a small overlap so a word on a boundary is not lost.
      */
-    private fun splitForUpload(audio: File): List<ByteArray> {
+    private fun chunkRanges(audio: File): List<Pair<Long, Int>> {
         val length = audio.length()
-        if (length <= MAX_INLINE) return listOf(audio.readBytes())
-        val all = audio.readBytes()
-        val pieces = mutableListOf<ByteArray>()
-        var start = 0
-        while (start < all.size) {
-            var end = minOf(start + MAX_INLINE.toInt(), all.size)
-            if (end < all.size) {
-                // Walk back to the last ADTS sync word so no frame is cut in half.
-                var probe = end
-                val floor = maxOf(start, end - 8192)
-                while (probe > floor) {
-                    val sync = probe + 1 < all.size &&
-                        (all[probe].toInt() and 0xFF) == 0xFF &&
-                        (all[probe + 1].toInt() and 0xF0) == 0xF0
-                    if (sync) break
-                    probe--
-                }
-                if (probe > floor) end = probe
-            }
-            pieces += all.copyOfRange(start, end)
-            start = end
+        if (length <= 0) return emptyList()
+        if (length <= MAX_INLINE) return listOf(0L to length.toInt())
+        val ranges = mutableListOf<Pair<Long, Int>>()
+        var start = 0L
+        while (start < length) {
+            var end = minOf(start + MAX_INLINE, length)
+            if (end < length) end = alignToFrame(audio, start, end)
+            ranges += start to (end - start).toInt()
+            if (end >= length) break
+            start = maxOf(end - OVERLAP_BYTES, start + 1)
         }
-        return pieces
+        return ranges
     }
+
+    /** Walks back from [end] to the nearest ADTS sync word, so the piece ends on a frame edge. */
+    private fun alignToFrame(audio: File, start: Long, end: Long): Long {
+        val window = minOf(8192L, end - start).toInt()
+        if (window <= 2) return end
+        val buffer = ByteArray(window)
+        val read = runCatching {
+            java.io.RandomAccessFile(audio, "r").use { raf ->
+                raf.seek(end - window)
+                raf.readFully(buffer)
+            }
+        }.getOrNull() ?: return end
+        var i = buffer.size - 2
+        while (i > 0) {
+            val hi = buffer[i].toInt() and 0xFF
+            val lo = buffer[i + 1].toInt() and 0xF0
+            if (hi == 0xFF && lo == 0xF0) return end - window + i
+            i--
+        }
+        return end
+    }
+
+    private fun readRange(audio: File, offset: Long, length: Int): ByteArray? = runCatching {
+        java.io.RandomAccessFile(audio, "r").use { raf ->
+            raf.seek(offset)
+            val buffer = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val n = raf.read(buffer, read, length - read)
+                if (n <= 0) break
+                read += n
+            }
+            if (read == length) buffer else buffer.copyOf(read)
+        }
+    }.getOrNull()
 
     suspend fun minutes(transcript: String): Minutes {
         if (!configured()) throw Failure("مفتاح Gemini مش متسجل. سجّله من الإعدادات.")
@@ -181,6 +207,9 @@ class GeminiClient(private val settings: Settings) {
     companion object {
         // Pieces go up to 6 MiB: base64 adds a third, and a 32-bit phone has to hold both.
         private const val MAX_INLINE = 6L * 1024 * 1024
+
+        // ~1.4s of audio at 96 kbps, repeated at the start of the next piece.
+        private const val OVERLAP_BYTES = 16L * 1024
         private const val TRANSCRIBE_PROMPT =
             "فرّغ التسجيل الصوتي ده بالحرف بنفس اللغة المنطوقة (عربي غالبًا). اكتب النص فقط من غير أي تعليق أو عناوين."
         private val MINUTES_PROMPT = """

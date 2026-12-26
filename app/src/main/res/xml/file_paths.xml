@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only exported files are shareable; the notes and recordings directories stay private. -->
 <paths>
     <external-files-path name="exports" path="exports/" />
-    <files-path name="files" path="." />
 </paths>
