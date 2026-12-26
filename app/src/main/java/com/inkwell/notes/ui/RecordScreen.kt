@@ -3,7 +3,6 @@ package com.inkwell.notes.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
-import android.media.MediaRecorder
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.inkwell.notes.data.Note
+import com.inkwell.notes.data.Recorder
 import com.inkwell.notes.data.Recording
+import com.inkwell.notes.service.RecordingService
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -54,7 +55,7 @@ fun RecordScreen(state: AppState, note: Note) {
     val scope = rememberCoroutineScope()
     val dir = remember { File(context.filesDir, "recordings").apply { mkdirs() } }
 
-    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var active by remember { mutableStateOf(Recorder.isActive()) }
     var startedAt by remember { mutableStateOf(0L) }
     var elapsed by remember { mutableStateOf(0L) }
     var level by remember { mutableStateOf(0f) }
@@ -70,54 +71,32 @@ fun RecordScreen(state: AppState, note: Note) {
         if (!granted) message = "التسجيل محتاج إذن المايك."
     }
 
-    fun stop() {
-        val rec = recorder ?: return
-        recorder = null
-        runCatching { rec.stop() }
-        runCatching { rec.release() }
-        val id = currentId ?: return
-        val recording = Recording(
-            id = id,
-            noteId = note.id,
-            path = File(dir, "$id.aac").absolutePath,
-            createdAt = startedAt,
-            durationMs = if (startedAt > 0) System.currentTimeMillis() - startedAt else 0L,
-        )
-        state.saveRecording(recording)
-        state.finishRecording(id)
-        currentId = null
-        startedAt = 0L
-        elapsed = 0L
-        level = 0f
-    }
-
     fun start() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        val id = UUID.randomUUID().toString()
-        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
-        try {
-            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
-            // ADTS frames stand on their own, so a recording cut off by a crash or a kill is still
-            // playable and still transcribes. An MP4 would lose its moov atom and be unreadable.
-            rec.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
-            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            rec.setAudioSamplingRate(44100)
-            rec.setAudioEncodingBitRate(96000)
-            rec.setOutputFile(File(dir, "$id.aac").absolutePath)
-            rec.prepare()
-            rec.start()
-            recorder = rec
-            currentId = id
-            state.beginRecording(id, note.id)
-            startedAt = System.currentTimeMillis()
-            elapsed = 0L
-        } catch (t: Throwable) {
-            runCatching { rec.release() }
-            message = t.message ?: "مش قادر أبدأ التسجيل."
+        val id = Recorder.start(context, dir, note.id)
+        if (id == null) {
+            message = "مش قادر أبدأ التسجيل."
+            return
         }
+        state.beginRecording(id, note.id)
+        RecordingService.start(context)
+        startedAt = System.currentTimeMillis()
+        active = true
+        elapsed = 0L
+    }
+
+    fun stop() {
+        val recording = Recorder.stop()
+        RecordingService.stop(context)
+        active = false
+        currentId = null
+        startedAt = 0L
+        elapsed = 0L
+        level = 0f
+        if (recording != null) message = "التسجيل اتحفظ."
     }
 
     fun play(recording: Recording) {
@@ -164,18 +143,18 @@ fun RecordScreen(state: AppState, note: Note) {
         }
     }
 
-    LaunchedEffect(recorder) {
-        while (recorder != null) {
+    LaunchedEffect(active) {
+        while (active) {
             delay(120)
-            elapsed = System.currentTimeMillis() - startedAt
-            level = runCatching { (recorder?.maxAmplitude ?: 0) / 32767f }.getOrDefault(0f)
+            elapsed = Recorder.elapsedMs()
+            level = Recorder.amplitude() / 32767f
+            active = Recorder.isActive()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { recorder?.stop() }
-            runCatching { recorder?.release() }
+            // Leaving the screen does not stop the recording: the service owns it now.
             runCatching { player?.release() }
         }
     }
@@ -186,7 +165,7 @@ fun RecordScreen(state: AppState, note: Note) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("رجوع", fontSize = 13.sp, color = InkBlack.copy(alpha = 0.6f),
-                modifier = Modifier.clickable { if (recorder != null) stop(); state.screen = Screen.Editor(note.id) }.padding(6.dp))
+                modifier = Modifier.clickable { state.screen = Screen.Editor(note.id) }.padding(6.dp))
             Text(note.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkBlack,
                 modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
             Text(if (busy) "..." else "تفريغ", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.6f),
@@ -202,10 +181,10 @@ fun RecordScreen(state: AppState, note: Note) {
             }
             Box(
                 Modifier.padding(top = 16.dp).size(68.dp).clip(RoundedCornerShape(34.dp))
-                    .background(if (recorder == null) InkBlack else Color(0xFFB3261E))
-                    .clickable { if (recorder == null) start() else stop() },
+                    .background(if (!active) InkBlack else Color(0xFFB3261E))
+                    .clickable { if (!active) start() else stop() },
                 contentAlignment = Alignment.Center,
-            ) { Text(if (recorder == null) "ابدأ" else "وقف", color = PaperCard, fontSize = 14.sp) }
+            ) { Text(if (!active) "ابدأ" else "وقف", color = PaperCard, fontSize = 14.sp) }
         }
 
         if (state.recoveredCount > 0) {

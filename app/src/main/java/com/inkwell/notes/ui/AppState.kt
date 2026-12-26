@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import com.inkwell.notes.ai.GeminiClient
 import com.inkwell.notes.data.Note
 import com.inkwell.notes.data.NoteStore
+import com.inkwell.notes.data.Recorder
 import com.inkwell.notes.data.Recording
+import com.inkwell.notes.data.Recorder
 import com.inkwell.notes.data.RecordingStore
 import com.inkwell.notes.data.Settings
 import com.inkwell.notes.data.TaskItem
@@ -48,6 +50,11 @@ class AppState(context: Context) {
 
     init {
         reload()
+        // Whoever stops the recording - the screen or the notification - it lands in the index.
+        Recorder.onStopped = { recording ->
+            saveRecording(recording)
+            finishRecording(recording.id)
+        }
     }
 
     fun reload() {
