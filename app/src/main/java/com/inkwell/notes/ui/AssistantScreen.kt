@@ -59,30 +59,36 @@ fun AssistantScreen(state: AppState, note: Note) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PillIcon(if (busy) "..." else "اسأل", "send", enabled = !busy && question.isNotBlank()) {
-                    busy = true
-                    scope.launch {
-                        answer = runCatching { state.gemini.ask(question, context()) }
-                            .getOrElse { it.message ?: "فشل" }
-                        busy = false
+                    state.withConsent {
+                        busy = true
+                        scope.launch {
+                            answer = runCatching { state.gemini.ask(question, context()) }
+                                .getOrElse { it.message ?: "فشل" }
+                            busy = false
+                        }
                     }
                 }
                 PillIcon("رتّب الكتابة", "highlight", enabled = !busy) {
                     val text = note.transcript
                     if (text.isNullOrBlank()) answer = "مفيش نص مرتبط بالملاحظة لسه."
                     else {
-                        busy = true
-                        scope.launch {
-                            answer = runCatching { state.gemini.tidy(text) }.getOrElse { it.message ?: "فشل" }
-                            busy = false
+                        state.withConsent {
+                            busy = true
+                            scope.launch {
+                                answer = runCatching { state.gemini.tidy(text) }.getOrElse { it.message ?: "فشل" }
+                                busy = false
+                            }
                         }
                     }
                 }
                 PillIcon("ترجم للإنجليزي", "sparkle", enabled = !busy) {
                     val text = note.transcript ?: note.title
-                    busy = true
-                    scope.launch {
-                        answer = runCatching { state.gemini.translate(text, "الإنجليزية") }.getOrElse { it.message ?: "فشل" }
-                        busy = false
+                    state.withConsent {
+                        busy = true
+                        scope.launch {
+                            answer = runCatching { state.gemini.translate(text, "الإنجليزية") }.getOrElse { it.message ?: "فشل" }
+                            busy = false
+                        }
                     }
                 }
             }

@@ -52,13 +52,15 @@ fun MinutesScreen(state: AppState, note: Note) {
                     if (transcript.isNullOrBlank()) {
                         error = "مفيش تفريغ. سجّل وفرّغ الأول من شاشة التسجيل."
                     } else {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            runCatching { state.gemini.minutes(transcript) }
-                                .onSuccess { note.minutes = it; minutes = it; state.saveNote(note) }
-                                .onFailure { error = it.message ?: "فشل" }
-                            busy = false
+                        state.withConsent {
+                            busy = true
+                            error = null
+                            scope.launch {
+                                runCatching { state.gemini.minutes(transcript) }
+                                    .onSuccess { note.minutes = it; minutes = it; state.saveNote(note) }
+                                    .onFailure { error = it.message ?: "فشل" }
+                                busy = false
+                            }
                         }
                     }
                 }.padding(6.dp))

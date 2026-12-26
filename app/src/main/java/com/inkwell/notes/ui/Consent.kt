@@ -18,15 +18,17 @@ fun GeminiConsentDialog(onAccept: () -> Unit, onDismiss: () -> Unit) {
         title = { Text("قبل ما نفرّغ", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
         text = {
             Text(
-                "التسجيل الصوتي، والنص اللي بيطلع منه، بيتبعتوا لـ Google Gemini — خدمة ذكاء اصطناعي على النت — عشان يتحوّلوا لكلام مكتوب.\n\n" +
-                    "ده بيحصل بس لما تدوس «تفريغ». مش بيتبعت حاجة لوحدها.\n\n" +
-                    "ملاحظاتك وكتابتك بتفضل على الجهاز ومش بتتبعت لحد.",
+                "اللي بيتبعت لـ Google Gemini — خدمة ذكاء اصطناعي على النت — وبيحصل بس لما تدوس إنت:\n\n" +
+                    "• التسجيل الصوتي والنص اللي بيطلع منه، لما تطلب تفريغ.\n" +
+                    "• نص الملاحظة، لما تطلب محضر، أو تسأل المساعد، أو تطلب ترتيب أو ترجمة.\n\n" +
+                    "مش بيتبعت حاجة لوحدها، ومفيش حاجة بتتبعت غير في الحالات اللي فوق.\n\n" +
+                    "ملاحظاتك وكتابتك بتفضل على الجهاز.",
                 fontSize = 13.sp,
                 lineHeight = 21.sp,
             )
         },
         confirmButton = {
-            TextButton(onClick = onAccept) { Text("موافق، فرّغ") }
+            TextButton(onClick = onAccept) { Text("موافق") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("مش دلوقتي") }

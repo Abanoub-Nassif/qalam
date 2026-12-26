@@ -121,13 +121,11 @@ fun RecordScreen(state: AppState, note: Note) {
         }.onFailure { message = "مش قادر أشغّل التسجيل." }
     }
 
-    var consentFor by remember { mutableStateOf<Recording?>(null) }
-
     fun transcribe(recording: Recording) {
-        if (!state.settings.geminiConsent) {
-            consentFor = recording
-            return
-        }
+        state.withConsent { runTranscription(recording) }
+    }
+
+    fun runTranscription(recording: Recording) {
         busy = true
         scope.launch {
             runCatching { state.gemini.transcribe(File(recording.path)) }
@@ -231,17 +229,6 @@ fun RecordScreen(state: AppState, note: Note) {
             }
             item { VSpace(24.dp) }
         }
-    }
-
-    consentFor?.let { pending ->
-        GeminiConsentDialog(
-            onAccept = {
-                state.settings.geminiConsent = true
-                consentFor = null
-                transcribe(pending)
-            },
-            onDismiss = { consentFor = null },
-        )
     }
 
     val text = message

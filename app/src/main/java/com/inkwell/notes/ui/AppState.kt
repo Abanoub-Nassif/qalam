@@ -44,6 +44,24 @@ class AppState(private val context: Context) {
 
     var screen by mutableStateOf<Screen>(Screen.Home)
     var recoveredCount by mutableStateOf(0)
+
+    /** Holds the action that is waiting for the user to accept what goes to Gemini. */
+    var consentRequest by mutableStateOf<(() -> Unit)?>(null)
+
+    fun withConsent(action: () -> Unit) {
+        if (settings.geminiConsent) action() else consentRequest = action
+    }
+
+    fun grantConsent() {
+        settings.geminiConsent = true
+        val action = consentRequest
+        consentRequest = null
+        action?.invoke()
+    }
+
+    fun dismissConsent() {
+        consentRequest = null
+    }
     var query by mutableStateOf("")
     var folder by mutableStateOf("")
 

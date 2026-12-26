@@ -46,6 +46,13 @@ fun InkwellApp() {
         state.screen = Screen.Home
     }
 
+    state.consentRequest?.let {
+        GeminiConsentDialog(
+            onAccept = { state.grantConsent() },
+            onDismiss = { state.dismissConsent() },
+        )
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Paper)) {
         val wide = maxWidth >= 620.dp
         if (wide) {
