@@ -52,7 +52,12 @@ fun HomeScreen(state: AppState) {
                 note.title.contains(q, ignoreCase = true) ||
                 note.tags.any { it.contains(q, ignoreCase = true) } ||
                 note.transcript?.contains(q, ignoreCase = true) == true ||
-                note.folder.contains(q, ignoreCase = true)
+                note.folder.contains(q, ignoreCase = true) ||
+                // Handwriting the user turned into text with "لنص" is searchable too.
+                note.pages.any { page ->
+                    page.recognized?.contains(q, ignoreCase = true) == true ||
+                        page.texts.any { it.text.contains(q, ignoreCase = true) }
+                }
         }
 
     Column(Modifier.fillMaxSize().background(Paper)) {

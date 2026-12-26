@@ -79,6 +79,10 @@ fun EditorScreen(state: AppState, note: Note) {
     val scope = rememberCoroutineScope()
 
     var pageIndex by rememberSaveable(note.id) { mutableStateOf(0) }
+    // A saved index can outlive the page it pointed at.
+    androidx.compose.runtime.LaunchedEffect(note.pages.size) {
+        if (pageIndex > note.pages.lastIndex) pageIndex = note.pages.lastIndex.coerceAtLeast(0)
+    }
     val page: NotePage = note.pages.getOrElse(pageIndex) { note.pages.first() }
     val strokes = remember(note.id, page.id) { mutableStateListOf<InkStroke>().also { it.addAll(page.strokes) } }
     val redo = remember(note.id, page.id) { mutableStateListOf<InkStroke>() }
@@ -350,7 +354,12 @@ fun EditorScreen(state: AppState, note: Note) {
                 scope.launch {
                     message = try {
                         when (val r = recognizer.recognize(strokes.toList())) {
-                            is RecognitionResult.Text -> r.value
+                            is RecognitionResult.Text -> {
+                                // Saved with the page, so a search for these words finds the note.
+                                page.recognized = r.value
+                                persist()
+                                r.value
+                            }
                             RecognitionResult.Empty -> "مفيش كتابة كفاية"
                             is RecognitionResult.Unavailable -> r.reason
                         }
@@ -443,15 +452,18 @@ fun EditorScreen(state: AppState, note: Note) {
                 if (!busy) {
                     busy = true
                     scope.launch {
-                        // Writing the document reads every stroke: keep it off the main thread.
-                        val file = withContext(Dispatchers.IO) { Docx.export(context, note) }
-                        if (file != null) {
-                            message = "اتحفظ: ${file.name}"
-                            runCatching { Export.share(context, file) }
-                        } else {
-                            message = "التصدير فشل"
+                        try {
+                            // Writing the document reads every stroke: keep it off the main thread.
+                            val file = withContext(Dispatchers.IO) { Docx.export(context, note) }
+                            if (file != null) {
+                                message = "اتحفظ: ${file.name}"
+                                runCatching { Export.share(context, file) }
+                            } else {
+                                message = "التصدير فشل"
+                            }
+                        } finally {
+                            busy = false
                         }
-                        busy = false
                     }
                 }
             },
@@ -460,14 +472,17 @@ fun EditorScreen(state: AppState, note: Note) {
                 if (!busy) {
                     busy = true
                     scope.launch {
-                        val file = withContext(Dispatchers.IO) { Export.exportPdf(context, note) }
-                        if (file != null) {
-                            message = "اتحفظ: ${file.name}"
-                            runCatching { Export.share(context, file) }
-                        } else {
-                            message = "التصدير فشل"
+                        try {
+                            val file = withContext(Dispatchers.IO) { Export.exportPdf(context, note) }
+                            if (file != null) {
+                                message = "اتحفظ: ${file.name}"
+                                runCatching { Export.share(context, file) }
+                            } else {
+                                message = "التصدير فشل"
+                            }
+                        } finally {
+                            busy = false
                         }
-                        busy = false
                     }
                 }
             },

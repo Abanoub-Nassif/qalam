@@ -41,6 +41,8 @@ class NotePage(
     val strokes: MutableList<InkStroke> = mutableListOf(),
     val texts: MutableList<NoteText> = mutableListOf(),
     val images: MutableList<NoteImage> = mutableListOf(),
+    /** What the handwriting on this page was read as, so search can find it. */
+    var recognized: String? = null,
 )
 
 data class Note(
@@ -121,6 +123,7 @@ object NoteCodec {
                 strokesArr.put(s)
             }
             p.put("strokes", strokesArr)
+            page.recognized?.let { p.put("recognized", it) }
             if (page.texts.isNotEmpty()) {
                 val textsArr = JSONArray()
                 for (t in page.texts) {
@@ -178,6 +181,7 @@ object NoteCodec {
             for (i in 0 until pagesArr.length()) {
                 val p = pagesArr.getJSONObject(i)
                 val page = NotePage(p.optString("id", UUID.randomUUID().toString()), readStrokes(p.optJSONArray("strokes")))
+                page.recognized = p.optString("recognized").takeIf { it.isNotBlank() }
                 p.optJSONArray("texts")?.let { arr ->
                     for (i in 0 until arr.length()) {
                         val o = arr.optJSONObject(i) ?: continue

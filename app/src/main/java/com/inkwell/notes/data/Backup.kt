@@ -126,7 +126,7 @@ class BackupEngine(
             staging.deleteRecursively()
             throw t
         }
-        summary(entries, entries.sumOf { it.size })
+        summary(entries, entries.sumOf { it.size }, taskCount(File(staging, "tasks")))
     }
 
     private fun writeArchive(out: OutputStream): BackupSummary {
@@ -178,7 +178,14 @@ class BackupEngine(
             zip.write(manifest(entries, total).toString().toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
-        return summary(entries, total)
+        return summary(entries, total, taskCount(File(filesDir, "tasks")))
+    }
+
+    /** How many tasks the archive really carries: the count the user reads is tasks, not files. */
+    private fun taskCount(tasksDir: File): Int {
+        val file = File(tasksDir, "tasks.json")
+        if (!file.isFile) return 0
+        return runCatching { TaskCodec.fromJson(file.readText()).size }.getOrDefault(0)
     }
 
     private fun manifest(entries: List<BackupEntry>, total: Long): JSONObject {
@@ -297,6 +304,18 @@ class BackupEngine(
      * that is here too, and no audio is left over that the index does not know about.
      */
     private fun validate(staging: File, entries: List<BackupEntry>) {
+        for (entry in entries) {
+            when (entry.folder) {
+                "tasks" -> if (entry.name != "tasks.json") {
+                    throw BackupException("ملف مش معروف في المهام: ${entry.name}")
+                }
+                "recordings" -> if (entry.name.endsWith(".json") && entry.name != "recordings.json" &&
+                    !entry.name.startsWith(PENDING)
+                ) {
+                    throw BackupException("ملف مش معروف في التسجيلات: ${entry.name}")
+                }
+            }
+        }
         val noteIds = mutableSetOf<String>()
         for (entry in entries.filter { it.isNote() }) {
             // The note has to read back through the same codec the app uses, minutes and all.
@@ -317,8 +336,12 @@ class BackupEngine(
             val array = runCatching { JSONArray(text) }.getOrNull()
                 ?: throw BackupException("«${entry.name}» مش ملف مهام سليم")
             // Every task has to survive the codec: a dropped item would vanish on restore.
-            if (TaskCodec.fromJson(text).size != array.length()) {
+            val parsed = TaskCodec.fromJson(text)
+            if (parsed.size != array.length()) {
                 throw BackupException("«${entry.name}» فيه مهمة مش سليمة")
+            }
+            if (parsed.map { it.id }.distinct().size != parsed.size) {
+                throw BackupException("«${entry.name}» فيه مهمة مكررة")
             }
         }
         // Markers from an interrupted recording are dropped instead of being restored: a marker
@@ -340,6 +363,10 @@ class BackupEngine(
         }
         val array = runCatching { JSONArray(File(staging, index.path).readText()) }.getOrNull()
             ?: throw BackupException("فهرس التسجيلات تالف")
+        // The whole index has to read back through the same codec the app uses, transcripts and all.
+        if (RecordingCodec.fromJson(File(staging, index.path).readText()).size != array.length()) {
+            throw BackupException("فهرس التسجيلات فيه تسجيل مش سليم")
+        }
         val used = mutableSetOf<String>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: throw BackupException("فهرس التسجيلات تالف")
@@ -348,6 +375,8 @@ class BackupEngine(
             if (!used.add(id)) throw BackupException("تسجيل مكرر في الفهرس: $id")
             val name = item.optString("audio").ifBlank { File(item.optString("path")).name }
             if (name !in audio) throw BackupException("الفهرس بيشاور على تسجيل مش موجود في النسخة: $name")
+            val files = audio.count { it.startsWith("$id.") }
+            if (files != 1) throw BackupException("التسجيل $id ليه $files ملف صوت، لازم واحد")
             val noteId = item.optString("noteId")
             if (noteId.isNotEmpty() && noteId !in noteIds) {
                 throw BackupException("تسجيل تابع لملاحظة مش موجودة في النسخة: $noteId")
@@ -469,14 +498,7 @@ class BackupEngine(
         return folder
     }
 
-    private fun <T> exclusive(block: () -> T): T {
-        if (!LOCK.tryLock()) throw BackupException("فيه عملية نسخ أو استعادة شغالة دلوقتي. استنى تخلص الأول.")
-        try {
-            return block()
-        } finally {
-            LOCK.unlock()
-        }
-    }
+    private fun <T> exclusive(block: () -> T): T = guarded(block)
 
     private fun readCapped(input: InputStream, cap: Long, what: String): ByteArray {
         val out = ByteArrayOutputStream()
@@ -498,10 +520,10 @@ class BackupEngine(
 
     private fun BackupEntry.isRecording(): Boolean = folder == "recordings" && !name.endsWith(".json")
 
-    private fun summary(entries: List<BackupEntry>, bytes: Long) = BackupSummary(
+    private fun summary(entries: List<BackupEntry>, bytes: Long, tasks: Int) = BackupSummary(
         notes = entries.count { it.isNote() },
         recordings = entries.count { it.isRecording() },
-        tasks = entries.count { it.isTask() },
+        tasks = tasks,
         bytes = bytes,
     )
 
@@ -524,6 +546,19 @@ class BackupEngine(
         private val AUDIO = setOf("aac", "m4a", "mp3", "wav", "ogg", "opus", "3gp", "amr", "flac", "webm")
 
         private val HEX = "0123456789abcdef".toCharArray()
+
+        /**
+         * One backup operation at a time across the whole app. The lock is re-entrant, so the
+         * Android side can hold it around its own temporary file and then call in here again.
+         */
+        fun <T> guarded(block: () -> T): T {
+            if (!LOCK.tryLock()) throw BackupException("فيه عملية نسخ أو استعادة شغالة دلوقتي. استنى تخلص الأول.")
+            try {
+                return block()
+            } finally {
+                LOCK.unlock()
+            }
+        }
 
         private fun allowed(folder: String, name: String): Boolean {
             val extension = name.substringAfterLast('.', "")
@@ -567,17 +602,17 @@ class BackupEngine(
 /** The Android side: turns a document URI into a stream for [BackupEngine]. */
 object Backup {
 
-    fun export(context: Context, uri: Uri): BackupSummary {
-        val cache = File(context.cacheDir, "backup-export")
-        cache.deleteRecursively()
+    fun export(context: Context, uri: Uri): BackupSummary = BackupEngine.guarded {
+        // A folder of its own, and the lock is already held: two exports cannot delete each other.
+        val cache = File(context.cacheDir, "backup-export-${UUID.randomUUID()}")
         if (!cache.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت للنسخة")
         try {
-            val temp = File(cache, "inkwell-backup-${UUID.randomUUID()}.zip")
+            val temp = File(cache, "inkwell-backup.zip")
             val summary = BackupEngine(context.filesDir).exportToFile(temp)
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 temp.inputStream().use { it.copyTo(out) }
             } ?: throw BackupException("مش قادر أكتب الملف ده")
-            return summary
+            summary
         } finally {
             cache.deleteRecursively()
         }

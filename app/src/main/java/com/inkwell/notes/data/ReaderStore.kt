@@ -64,6 +64,12 @@ class ReaderStore(private val dir: File) {
                     .put("createdAt", b.createdAt)
             )
         }
-        file.writeText(array.toString())
+        // Same rule as the tasks: swap the file in, never leave a half-written one behind.
+        val temp = File(file.parentFile, file.name + ".tmp")
+        temp.writeText(array.toString())
+        if (!temp.renameTo(file)) {
+            file.writeText(temp.readText())
+            temp.delete()
+        }
     }
 }

@@ -557,4 +557,88 @@ class BackupTest {
         assertTrue(File(live, "notes.restore-old/older.json").isFile)
         assertFalse(File(live, "notes/n1.json").exists())
     }
+
+    // ---- counts and cross-references, the way the app reads them ----
+
+    @Test
+    fun theTaskCountIsTasksNotFiles() {
+        val source = dir("count")
+        write(source, "tasks/tasks.json", """[{"id":"t1","title":"أ"},{"id":"t2","title":"ب"},{"id":"t3","title":"ج"}]""")
+        val zip = export(source)
+
+        val preview = BackupEngine(dir("count-live")).inspect(ByteArrayInputStream(zip))
+        assertEquals(3, preview.tasks)
+        assertEquals(3, BackupEngine(dir("count-restore")).restore(ByteArrayInputStream(zip)).tasks)
+    }
+
+    @Test
+    fun rejectsASecondJsonFileInTasks() {
+        val zip = archiveOf(
+            listOf(
+                "tasks/tasks.json" to "[]".toByteArray(),
+                "tasks/extra.json" to "[]".toByteArray(),
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsTheSameTaskIdTwice() {
+        val zip = archiveOf(
+            listOf("tasks/tasks.json" to """[{"id":"t1","title":"أ"},{"id":"t1","title":"ب"}]""".toByteArray())
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsARecordingWithTwoAudioFiles() {
+        val index = """[{"id":"$REC","noteId":"n1","audio":"$REC.aac"}]""".toByteArray()
+        val zip = archiveOf(
+            listOf(
+                "notes/n1.json" to """{"id":"n1"}""".toByteArray(),
+                "recordings/recordings.json" to index,
+                "recordings/$REC.aac" to ByteArray(64),
+                "recordings/$REC.m4a" to ByteArray(64),
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAnIndexEntryTheCodecWouldDrop() {
+        val index = """[{"noteId":"n1","audio":"$REC.aac"}]""".toByteArray()
+        val zip = archiveOf(
+            listOf(
+                "notes/n1.json" to """{"id":"n1"}""".toByteArray(),
+                "recordings/recordings.json" to index,
+                "recordings/$REC.aac" to ByteArray(64),
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun aRollbackThatCannotDeleteKeepsTheJournalAndTheOldCopy() {
+        val crashed = dir("stuck")
+        // The live folder cannot be removed while a child directory refuses writes.
+        val live = File(crashed, "notes").apply { mkdirs() }
+        val stubborn = File(live, "locked").apply { mkdirs() }
+        File(stubborn, "a.json").writeText("""{"id":"a"}""")
+        val old = File(crashed, "notes.restore-old").apply { mkdirs() }
+        File(old, "old.json").writeText("""{"id":"old"}""")
+        File(crashed, ".restore-journal").writeText("""{"present":["notes"]}""")
+
+        val locked = stubborn.setWritable(false)
+        try {
+            if (!locked) return // a filesystem that ignores permissions cannot show this
+            assertThrows(BackupException::class.java) { BackupEngine.recoverInterrupted(crashed) }
+            assertTrue(File(crashed, ".restore-journal").isFile)
+            assertTrue(File(old, "old.json").isFile)
+        } finally {
+            stubborn.setWritable(true)
+        }
+        BackupEngine.recoverInterrupted(crashed)
+        assertFalse(File(crashed, ".restore-journal").exists())
+        assertTrue(File(crashed, "notes/old.json").isFile)
+    }
 }
