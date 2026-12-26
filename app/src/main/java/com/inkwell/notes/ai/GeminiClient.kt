@@ -38,7 +38,7 @@ class GeminiClient(private val settings: Settings) {
         val body = JSONObject().apply {
             put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().apply {
                 put(JSONObject().put("text", TRANSCRIBE_PROMPT))
-                put(JSONObject().put("inline_data", JSONObject().put("mime_type", mimeFor(file.name)).put("data", b64)))
+                put(JSONObject().put("inline_data", JSONObject().put("mime_type", mimeFor(audio.name)).put("data", b64)))
             })))
             put("generationConfig", JSONObject().put("temperature", 0.1))
         }
