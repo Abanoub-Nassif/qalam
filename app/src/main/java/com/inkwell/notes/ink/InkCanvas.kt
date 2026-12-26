@@ -45,6 +45,7 @@ fun InkCanvas(
     baseWidth: Float,
     onStrokeDone: (InkStroke) -> Unit,
     penOnly: Boolean = false,
+    shape: InkShape? = null,
     selection: List<InkStroke> = emptyList(),
     onSelectionChange: (List<InkStroke>) -> Unit = {},
     onSelectionMoved: () -> Unit = {},
@@ -56,6 +57,7 @@ fun InkCanvas(
     val currentColor by rememberUpdatedState(color)
     val currentWidth by rememberUpdatedState(baseWidth)
     val currentDone by rememberUpdatedState(onStrokeDone)
+    val currentShape by rememberUpdatedState(shape)
     val currentSelection by rememberUpdatedState(selection)
     val currentSelected by rememberUpdatedState(onSelectionChange)
     val currentMoved by rememberUpdatedState(onSelectionMoved)
@@ -128,6 +130,29 @@ fun InkCanvas(
                                 if (drawn.size > 2) currentSelected(InkHit.strokesIn(strokes, drawn))
                             }
                             if (downIsStylus) stylusDown.value = false
+                            version++
+                            continue
+                        }
+
+                        // A shape is drawn from one corner to the other, not as a ribbon.
+                        val shapeKind = if (strokeTool == InkTool.PEN) currentShape else null
+                        if (shapeKind != null) {
+                            val drawn = InkStroke(strokeTool, currentColor, shape = shapeKind)
+                            drawn.add(down.position.x, down.position.y, currentWidth)
+                            live.value = drawn
+                            version++
+                            val shapeId = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == shapeId } ?: break
+                                drawn.retarget(change.position.x, change.position.y, currentWidth)
+                                change.consume()
+                                version++
+                                if (!change.pressed) break
+                            }
+                            live.value = null
+                            if (downIsStylus) stylusDown.value = false
+                            if (drawn.points.size > 1) currentDone(drawn)
                             version++
                             continue
                         }

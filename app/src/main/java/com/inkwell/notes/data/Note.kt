@@ -2,6 +2,7 @@ package com.inkwell.notes.data
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.inkwell.notes.ink.InkShape
 import com.inkwell.notes.ink.InkStroke
 import com.inkwell.notes.ink.InkTool
 import org.json.JSONArray
@@ -88,6 +89,7 @@ object NoteCodec {
                     pts.put(pt.w.toDouble())
                 }
                 s.put("pts", pts)
+                stroke.shape?.let { s.put("shape", it.name) }
                 if (stroke.dx != 0f || stroke.dy != 0f) {
                     s.put("dx", stroke.dx.toDouble())
                     s.put("dy", stroke.dy.toDouble())
@@ -142,6 +144,8 @@ object NoteCodec {
                 Color(s.optInt("color", 0xFF14140F.toInt())),
                 dx = s.optDouble("dx", 0.0).toFloat(),
                 dy = s.optDouble("dy", 0.0).toFloat(),
+                shape = s.optString("shape").takeIf { it.isNotEmpty() }
+                    ?.let { name -> runCatching { InkShape.valueOf(name) }.getOrNull() },
             )
             val pts = s.optJSONArray("pts") ?: JSONArray()
             var j = 0

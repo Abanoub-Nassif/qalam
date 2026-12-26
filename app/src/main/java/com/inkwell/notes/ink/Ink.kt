@@ -9,6 +9,9 @@ import kotlin.math.hypot
 
 enum class InkTool { PEN, HIGHLIGHTER, ERASER, LASSO }
 
+/** A drawn shape is a stroke with two corners and a rule for turning them into an outline. */
+enum class InkShape { LINE, RECT, OVAL }
+
 /** One sampled point of a stroke. Width is in canvas pixels. */
 class InkPoint(val x: Float, val y: Float, val w: Float)
 
@@ -19,7 +22,13 @@ class InkPoint(val x: Float, val y: Float, val w: Float)
  * painted in one fill. Painting each segment separately leaves visible gaps on devices that
  * deliver several samples per input event, which reads as dashed ink.
  */
-class InkStroke(val tool: InkTool, val color: Color, var dx: Float = 0f, var dy: Float = 0f) {
+class InkStroke(
+    val tool: InkTool,
+    val color: Color,
+    var dx: Float = 0f,
+    var dy: Float = 0f,
+    val shape: InkShape? = null,
+) {
     val points = ArrayList<InkPoint>(256)
     private var outline: Path? = null
 
@@ -28,16 +37,65 @@ class InkStroke(val tool: InkTool, val color: Color, var dx: Float = 0f, var dy:
         outline = null
     }
 
+    /** Moves the far corner of a shape while it is being drawn. */
+    fun retarget(x: Float, y: Float, w: Float) {
+        if (points.size > 1) points.removeAt(points.size - 1)
+        points.add(InkPoint(x, y, w))
+        outline = null
+    }
+
     fun outline(): Path {
         val cached = outline
         if (cached != null) return cached
-        val built = buildRibbon(points)
+        val built = when (shape) {
+            null -> Ribbon.ribbon(points)
+            else -> buildShape(shape, points)
+        }
         outline = built
         return built
     }
 
     companion object {
-        fun buildRibbon(points: List<InkPoint>): Path {
+        /** Outlines with the pen's own width, so a shape looks like it was drawn with the same pen. */
+        fun buildShape(shape: InkShape, points: List<InkPoint>): Path {
+            val path = Path()
+            if (points.isEmpty()) return path
+            val a = points.first()
+            val b = points.last()
+            if (points.size == 1 || (a.x == b.x && a.y == b.y)) return Ribbon.ribbon(listOf(a))
+            val width = ((a.w + b.w) * 0.5f).coerceAtLeast(1.2f)
+            val left = minOf(a.x, b.x)
+            val top = minOf(a.y, b.y)
+            val right = maxOf(a.x, b.x)
+            val bottom = maxOf(a.y, b.y)
+            when (shape) {
+                InkShape.LINE -> return Ribbon.ribbon(listOf(a, b))
+                InkShape.RECT -> {
+                    path.addRect(Rect(left, top, right, bottom))
+                    if (width * 2 < right - left && width * 2 < bottom - top) {
+                        path.addRect(
+                            Rect(left + width, top + width, right - width, bottom - width),
+                            androidx.compose.ui.graphics.Path.Direction.CounterClockwise,
+                        )
+                    }
+                }
+                InkShape.OVAL -> {
+                    path.addOval(Rect(left, top, right, bottom))
+                    if (width * 2 < right - left && width * 2 < bottom - top) {
+                        path.addOval(
+                            Rect(left + width, top + width, right - width, bottom - width),
+                            androidx.compose.ui.graphics.Path.Direction.CounterClockwise,
+                        )
+                    }
+                }
+            }
+            return path
+        }
+    }
+
+
+    private object Ribbon {
+        fun ribbon(points: List<InkPoint>): Path {
             val path = Path()
             val n = points.size
             if (n == 0) return path

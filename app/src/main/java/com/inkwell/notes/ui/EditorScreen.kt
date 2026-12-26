@@ -39,6 +39,7 @@ import com.inkwell.notes.data.PaperStyle
 import com.inkwell.notes.data.Tags
 import com.inkwell.notes.ink.InkCanvas
 import com.inkwell.notes.ink.InkStroke
+import com.inkwell.notes.ink.InkShape
 import com.inkwell.notes.ink.InkTool
 import com.inkwell.notes.ocr.HandwritingRecognizer
 import com.inkwell.notes.ocr.MlKitHandwritingRecognizer
@@ -53,6 +54,8 @@ import androidx.compose.foundation.layout.PaddingValues
 
 private val PEN_COLORS = listOf(Color(0xFF14140F), Color(0xFF5A5A52), Color(0xFF9B9B92))
 private val PEN_WIDTHS = listOf(2.6f, 4.4f, 7f)
+private val SHAPE_OPTIONS = listOf("FREE", "LINE", "RECT", "OVAL")
+private val SHAPE_LABELS = listOf("حر", "خط", "مستطيل", "دائرة")
 
 @Composable
 fun EditorScreen(state: AppState, note: Note) {
@@ -76,6 +79,8 @@ fun EditorScreen(state: AppState, note: Note) {
     var shadeIndex by rememberSaveable { mutableStateOf(0) }
     val shade = PEN_COLORS[shadeIndex.coerceIn(0, PEN_COLORS.lastIndex)]
     var widthIndex by rememberSaveable { mutableStateOf(1) }
+    var shapeName by rememberSaveable { mutableStateOf("FREE") }
+    val shape = if (shapeName == "FREE") null else runCatching { InkShape.valueOf(shapeName) }.getOrNull()
     val width = PEN_WIDTHS[widthIndex.coerceIn(0, PEN_WIDTHS.lastIndex)]
     var renaming by remember { mutableStateOf(false) }
     var draftTitle by remember(note.id) { mutableStateOf(note.title) }
@@ -167,6 +172,21 @@ fun EditorScreen(state: AppState, note: Note) {
             }
         }
 
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("الشكل", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.45f))
+            SegmentedControl(SHAPE_LABELS, SHAPE_OPTIONS.indexOf(shapeName)) { index ->
+                shapeName = SHAPE_OPTIONS[index]
+                if (shapeName != "FREE") {
+                    toolName = InkTool.PEN.name
+                    selection = emptyList()
+                }
+            }
+        }
+
         // Tags: the tablet keeps them as small labels above the page.
         // Tags scroll sideways so a long list never pushes the add button off the screen.
         LazyRow(
@@ -221,6 +241,7 @@ fun EditorScreen(state: AppState, note: Note) {
                 baseWidth = width,
                 onStrokeDone = { stroke -> strokes.add(stroke); redo.clear(); selection = emptyList(); persist() },
                 penOnly = penOnly,
+                shape = shape,
                 selection = selection,
                 onSelectionChange = { selection = it },
                 onSelectionMoved = { persist() },
