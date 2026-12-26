@@ -46,10 +46,11 @@ class InkHitTest {
     fun theSelectionBoxFollowsTheShift() {
         val moved = stroke(10f, 10f, 20f, 30f, dx = 100f, dy = 50f)
         val box = InkHit.bounds(listOf(moved))!!
-        assertEquals(110f, box.left, 0.01f)
-        assertEquals(60f, box.top, 0.01f)
-        assertEquals(120f, box.right, 0.01f)
-        assertEquals(80f, box.bottom, 0.01f)
+        // The box carries the brush width, so it starts half a stroke before the first sample.
+        assertEquals(109f, box.left, 0.01f)
+        assertEquals(59f, box.top, 0.01f)
+        assertEquals(121f, box.right, 0.01f)
+        assertEquals(81f, box.bottom, 0.01f)
     }
 
     @Test

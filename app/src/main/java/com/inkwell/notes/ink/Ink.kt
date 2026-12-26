@@ -215,7 +215,10 @@ object InkHit {
             if (samples.isEmpty()) continue
             var inside = 0
             for (point in samples) if (contains(loop, point.x, point.y)) inside++
-            if (inside > 0 && inside * 2 >= samples.size) found.add(stroke)
+            // A drawn shape is selected by touching any part of it; a freehand stroke needs most
+            // of its samples inside, so brushing past it does not grab it.
+            val needed = if (stroke.shape == null) (samples.size + 1) / 2 else 1
+            if (inside >= needed) found.add(stroke)
         }
         return found
     }
