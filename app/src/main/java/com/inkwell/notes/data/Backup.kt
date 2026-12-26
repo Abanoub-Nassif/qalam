@@ -95,7 +95,7 @@ class BackupEngine(
             BackupPreview(
                 notes = entries.count { it.isNote() },
                 recordings = entries.count { it.isRecording() },
-                tasks = entries.count { it.isTask() },
+                tasks = taskCount(File(staging, "tasks")),
                 bytes = entries.sumOf { it.size },
                 currentNotes = disk.notes,
                 currentRecordings = disk.recordings,
