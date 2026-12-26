@@ -110,7 +110,7 @@ class BackupTest {
         write(source, "notes/n1.json", """{"id":"n1"}""")
         writeBytes(source, "recordings/$REC.aac", ByteArray(500) { 7 })
         write(source, "recordings/recordings.json", """[{"id":"$REC","noteId":"n1","audio":"$REC.aac","createdAt":1,"durationMs":2}]""")
-        write(source, "tasks/tasks.json", "[]")
+        write(source, "tasks/tasks.json", """[{"id":"t1","title":"مهمة"}]""")
         val zip = export(source)
 
         val other = dir("other-device")

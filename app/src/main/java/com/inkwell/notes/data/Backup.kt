@@ -116,17 +116,20 @@ class BackupEngine(
             staging.deleteRecursively()
             throw t
         }
-        try {
+        val tasks = try {
             validate(staging, entries)
             if (expectedFingerprint != null && fingerprint(entries) != expectedFingerprint) {
                 throw BackupException("الملف اتغيّر بعد ما اتفحص. اختاره تاني واتأكد من اللي جواه.")
             }
+            // Counted before the swap, because the swap moves the staging folder into place.
+            val counted = taskCount(File(staging, "tasks"))
             swap(staging)
+            counted
         } catch (t: Throwable) {
             staging.deleteRecursively()
             throw t
         }
-        summary(entries, entries.sumOf { it.size }, taskCount(File(staging, "tasks")))
+        summary(entries, entries.sumOf { it.size }, tasks)
     }
 
     private fun writeArchive(out: OutputStream): BackupSummary {
