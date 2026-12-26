@@ -1,5 +1,9 @@
 package com.inkwell.notes.ui
 
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,16 +34,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.inkwell.notes.data.Note
 import com.inkwell.notes.data.NoteMarker
+import com.inkwell.notes.data.NoteImage
 import com.inkwell.notes.data.NotePage
+import com.inkwell.notes.data.NoteText
 import com.inkwell.notes.data.PaperStyle
 import com.inkwell.notes.data.Tags
 import com.inkwell.notes.ink.InkCanvas
+import java.io.File
+import kotlin.math.roundToInt
 import com.inkwell.notes.ink.InkStroke
 import com.inkwell.notes.ink.InkShape
 import com.inkwell.notes.ink.InkTool
@@ -87,6 +102,21 @@ fun EditorScreen(state: AppState, note: Note) {
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
+    var editingText by remember { mutableStateOf<NoteText?>(null) }
+    var draftText by remember { mutableStateOf("") }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val saved = state.saveImage(uri)
+            if (saved == null) {
+                message = "مش قادر أضيف الصورة دي"
+            } else {
+                page.images.add(NoteImage(x = 24f, y = 24f + page.images.size * 24f, file = saved))
+                persist()
+                message = "الصورة اتضافت — اسحبها مكان ما تحب"
+            }
+        }
+    }
 
     fun persist() {
         page.strokes.clear()
@@ -247,6 +277,51 @@ fun EditorScreen(state: AppState, note: Note) {
                 onSelectionMoved = { persist() },
                 modifier = Modifier.fillMaxSize(),
             )
+            for (t in page.texts) {
+                Text(
+                    if (t.text.isBlank()) "نص" else t.text,
+                    fontSize = t.sizeSp.sp,
+                    color = if (t.text.isBlank()) InkBlack.copy(alpha = 0.35f) else InkBlack,
+                    modifier = Modifier
+                        .offset { IntOffset(t.x.roundToInt(), t.y.roundToInt()) }
+                        .pointerInput(t.id) {
+                            detectDragGestures(
+                                onDragEnd = { persist() },
+                            ) { change, drag ->
+                                change.consume()
+                                t.x += drag.x
+                                t.y += drag.y
+                            }
+                        }
+                        .clickable {
+                            draftText = t.text
+                            editingText = t
+                        }
+                        .padding(6.dp),
+                )
+            }
+            for (img in page.images) {
+                val bitmap: ImageBitmap? = remember(img.file) { loadImage(context, img.file) }
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = "صورة في الملاحظة",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .offset { IntOffset(img.x.roundToInt(), img.y.roundToInt()) }
+                            .size(img.width.dp, img.height.dp)
+                            .pointerInput(img.id) {
+                                detectDragGestures(
+                                    onDragEnd = { persist() },
+                                ) { change, drag ->
+                                    change.consume()
+                                    img.x += drag.x
+                                    img.y += drag.y
+                                }
+                            },
+                    )
+                }
+            }
         }
 
         Row(
@@ -254,6 +329,13 @@ fun EditorScreen(state: AppState, note: Note) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            TextLink("نص") {
+                val added = NoteText(x = 40f, y = 60f + page.texts.size * 70f, text = "")
+                page.texts.add(added)
+                draftText = ""
+                editingText = added
+            }
+            TextLink("صورة") { pickImage.launch("image/*") }
             TextLink("صفحة جديدة") {
                 note.pages.add(NotePage())
                 state.saveNote(note)
@@ -316,6 +398,33 @@ fun EditorScreen(state: AppState, note: Note) {
                 }) { Text("شيله") }
             },
             dismissButton = { TextButton(onClick = { removingTag = null }) { Text("بلاش") } },
+        )
+    }
+
+    editingText?.let { item ->
+        AlertDialog(
+            onDismissRequest = { editingText = null },
+            title = { Text("نص", fontSize = 16.sp) },
+            text = {
+                OutlinedTextField(
+                    value = draftText,
+                    onValueChange = { draftText = it },
+                    placeholder = { Text("اكتب هنا", fontSize = 13.sp) },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = draftText.trim()
+                    if (clean.isEmpty()) {
+                        page.texts.remove(item)
+                    } else {
+                        item.text = clean
+                    }
+                    editingText = null
+                    persist()
+                }) { Text("حفظ") }
+            },
+            dismissButton = { TextButton(onClick = { editingText = null }) { Text("بلاش") } },
         )
     }
 
@@ -438,3 +547,9 @@ private fun ToolsSheet(
         },
     )
 }
+
+/** Pictures live inside the app's own folder; a note only ever stores the file name. */
+private fun loadImage(context: android.content.Context, file: String): ImageBitmap? = runCatching {
+    val dir = File(context.filesDir, "images")
+    BitmapFactory.decodeFile(File(dir, file).absolutePath)?.asImageBitmap()
+}.getOrNull()

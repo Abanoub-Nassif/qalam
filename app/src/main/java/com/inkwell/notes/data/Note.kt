@@ -11,12 +11,36 @@ import java.util.UUID
 
 enum class PaperStyle { RULED, GRID, DOTTED, BLANK }
 
+/** An image file name the app wrote itself: no folders, no climbing out. */
+private val IMAGES = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
+
 enum class NoteMarker { NONE, HEADING, TASK, STAR }
+
+/** A block of typed text sitting on the page, in page pixels. */
+data class NoteText(
+    val id: String = UUID.randomUUID().toString(),
+    var x: Float = 24f,
+    var y: Float = 24f,
+    var text: String = "",
+    var sizeSp: Float = 14f,
+)
+
+/** A picture on the page. [file] is a name inside the app's images folder, never a full path. */
+data class NoteImage(
+    val id: String = UUID.randomUUID().toString(),
+    var x: Float = 24f,
+    var y: Float = 24f,
+    var width: Float = 220f,
+    var height: Float = 160f,
+    var file: String = "",
+)
 
 /** One page of a note. A note can hold several. */
 class NotePage(
     val id: String = UUID.randomUUID().toString(),
     val strokes: MutableList<InkStroke> = mutableListOf(),
+    val texts: MutableList<NoteText> = mutableListOf(),
+    val images: MutableList<NoteImage> = mutableListOf(),
 )
 
 data class Note(
@@ -97,6 +121,35 @@ object NoteCodec {
                 strokesArr.put(s)
             }
             p.put("strokes", strokesArr)
+            if (page.texts.isNotEmpty()) {
+                val textsArr = JSONArray()
+                for (t in page.texts) {
+                    textsArr.put(
+                        JSONObject()
+                            .put("id", t.id)
+                            .put("x", t.x.toDouble())
+                            .put("y", t.y.toDouble())
+                            .put("text", t.text)
+                            .put("sizeSp", t.sizeSp.toDouble())
+                    )
+                }
+                p.put("texts", textsArr)
+            }
+            if (page.images.isNotEmpty()) {
+                val imagesArr = JSONArray()
+                for (i in page.images) {
+                    imagesArr.put(
+                        JSONObject()
+                            .put("id", i.id)
+                            .put("x", i.x.toDouble())
+                            .put("y", i.y.toDouble())
+                            .put("width", i.width.toDouble())
+                            .put("height", i.height.toDouble())
+                            .put("file", i.file)
+                    )
+                }
+                p.put("images", imagesArr)
+            }
             pagesArr.put(p)
         }
         root.put("pages", pagesArr)
@@ -124,7 +177,39 @@ object NoteCodec {
         if (pagesArr != null) {
             for (i in 0 until pagesArr.length()) {
                 val p = pagesArr.getJSONObject(i)
-                note.pages.add(NotePage(p.optString("id", UUID.randomUUID().toString()), readStrokes(p.optJSONArray("strokes"))))
+                val page = NotePage(p.optString("id", UUID.randomUUID().toString()), readStrokes(p.optJSONArray("strokes")))
+                p.optJSONArray("texts")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        page.texts.add(
+                            NoteText(
+                                id = o.optString("id", UUID.randomUUID().toString()),
+                                x = o.optDouble("x", 24.0).toFloat(),
+                                y = o.optDouble("y", 24.0).toFloat(),
+                                text = o.optString("text"),
+                                sizeSp = o.optDouble("sizeSp", 14.0).toFloat(),
+                            )
+                        )
+                    }
+                }
+                p.optJSONArray("images")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val file = o.optString("file")
+                        if (!IMAGES.matches(file)) continue
+                        page.images.add(
+                            NoteImage(
+                                id = o.optString("id", UUID.randomUUID().toString()),
+                                x = o.optDouble("x", 24.0).toFloat(),
+                                y = o.optDouble("y", 24.0).toFloat(),
+                                width = o.optDouble("width", 220.0).toFloat(),
+                                height = o.optDouble("height", 160.0).toFloat(),
+                                file = file,
+                            )
+                        )
+                    }
+                }
+                note.pages.add(page)
             }
         } else {
             note.pages.add(NotePage(strokes = readStrokes(root.optJSONArray("strokes"))))

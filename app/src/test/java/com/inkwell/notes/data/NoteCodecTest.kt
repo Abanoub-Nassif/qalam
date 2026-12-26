@@ -51,6 +51,41 @@ class NoteCodecTest {
     }
 
     @Test
+    fun typedTextKeepsItsPlaceAndWords() {
+        val note = noteWith()
+        note.pages.first().texts.add(NoteText(id = "x1", x = 40f, y = 70f, text = "بند أول", sizeSp = 16f))
+
+        val back = NoteCodec.fromJson(NoteCodec.toJson(note))!!
+        val text = back.pages.first().texts.single()
+
+        assertEquals("x1", text.id)
+        assertEquals(40f, text.x, 0.01f)
+        assertEquals(70f, text.y, 0.01f)
+        assertEquals("بند أول", text.text)
+        assertEquals(16f, text.sizeSp, 0.01f)
+    }
+
+    @Test
+    fun aPictureIsStoredAsANameNotAPath() {
+        val note = noteWith()
+        note.pages.first().images.add(NoteImage(id = "i1", x = 10f, y = 12f, width = 200f, height = 140f, file = "abc.png"))
+
+        val back = NoteCodec.fromJson(NoteCodec.toJson(note))!!
+        val image = back.pages.first().images.single()
+
+        assertEquals("abc.png", image.file)
+        assertEquals(200f, image.width, 0.01f)
+        assertEquals(140f, image.height, 0.01f)
+    }
+
+    @Test
+    fun anImagePathThatClimbsOutIsDropped() {
+        val json = """{"id":"n1","pages":[{"id":"p1","strokes":[],"images":[{"id":"i1","file":"../../evil.png"}]}]}"""
+        val back = NoteCodec.fromJson(json)!!
+        assertTrue(back.pages.first().images.isEmpty())
+    }
+
+    @Test
     fun tagsAreStoredInOneSpelling() {
         val note = noteWith()
         Tags.add(note.tags, "  Meeting ")

@@ -1,6 +1,7 @@
 package com.inkwell.notes.ui
 
 import android.content.Context
+import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +110,11 @@ class AppState(private val context: Context) {
     fun deleteNote(note: Note) {
         noteStore.delete(note)
         notes.removeAll { it.id == note.id }
+        // Pictures the note placed are its own: they go with it.
+        runCatching {
+            val dir = java.io.File(context.filesDir, "images")
+            note.pages.flatMap { it.images }.forEach { File(dir, it.file).delete() }
+        }
         recordings.filter { it.noteId == note.id }.forEach { recordingStore.delete(it) }
         recordings.removeAll { it.noteId == note.id }
         // The audio is gone; the exported PDF/Word copies of the same note should not survive it.
@@ -120,6 +126,25 @@ class AppState(private val context: Context) {
     }
 
     fun folders(): List<String> = notes.map { it.folder }.filter { it.isNotBlank() }.distinct().sorted()
+
+    /** Copies a picture the user picked into the app's own folder and returns its file name. */
+    fun saveImage(uri: android.net.Uri): String? {
+        val dir = File(context.filesDir, "images").apply { mkdirs() }
+        val type = context.contentResolver.getType(uri).orEmpty()
+        val extension = when {
+            type.endsWith("jpeg") -> "jpg"
+            type.endsWith("png") -> "png"
+            type.endsWith("webp") -> "webp"
+            else -> "img"
+        }
+        val name = "${java.util.UUID.randomUUID()}.$extension"
+        val copied = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                File(dir, name).outputStream().use { output -> input.copyTo(output) }
+            } != null
+        }.getOrDefault(false)
+        return if (copied) name else null
+    }
 
     fun beginRecording(id: String, noteId: String) = recordingStore.beginPending(id, noteId)
 
