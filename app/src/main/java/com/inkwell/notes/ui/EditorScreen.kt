@@ -1,6 +1,7 @@
 package com.inkwell.notes.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,48 +91,56 @@ fun EditorScreen(state: AppState, note: Note) {
             )
             Text("${pageIndex + 1}/${note.pages.size}", fontSize = 12.sp, color = InkBlack.copy(alpha = 0.5f),
                 modifier = Modifier.padding(horizontal = 4.dp))
-            IconLink("settings", label = "أدوات") { showTools = true }
         }
 
+        // The tablet's tool row: thin icons with their names underneath, grouped by hairlines.
         LazyRow(
             Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item { ChipIcon("قلم", "nib", tool == InkTool.PEN) { tool = InkTool.PEN } }
-            item { ChipIcon("تظليل", "marker", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER } }
-            item { ChipIcon("ممحاة", "eraser", tool == InkTool.ERASER) { tool = InkTool.ERASER } }
-            item {
-                ChipIcon("قلم بس", "nib", penOnly) {
-                    penOnly = !penOnly
-                    state.settings.penOnly = penOnly
-                }
-            }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (c in PEN_COLORS) {
-                        Box(
-                            Modifier.size(24.dp).clip(RoundedCornerShape(12.dp)).background(c)
-                                .clickable { shade = c; tool = InkTool.PEN },
+            item { ToolButton("nib", "قلم", tool == InkTool.PEN) { tool = InkTool.PEN } }
+            item { ToolButton("marker", "تظليل", tool == InkTool.HIGHLIGHTER) { tool = InkTool.HIGHLIGHTER } }
+            item { ToolButton("eraser", "ممحاة", tool == InkTool.ERASER) { tool = InkTool.ERASER } }
+            item { ToolButton("lasso", "قلم بس", penOnly) { penOnly = !penOnly; state.settings.penOnly = penOnly } }
+            item { ToolDivider() }
+            item { ToolButton("undo", "تراجع", enabled = strokes.isNotEmpty()) { strokes.removeLastOrNull()?.let { redo.add(it); persist() } } }
+            item { ToolButton("redo", "إعادة", enabled = redo.isNotEmpty()) { redo.removeLastOrNull()?.let { strokes.add(it); persist() } } }
+            item { ToolDivider() }
+            item { ToolButton("mic", "تسجيل") { persist(); state.screen = Screen.Recorder(note.id) } }
+            item { ToolButton("people", "محضر") { persist(); state.screen = Screen.MinutesView(note.id) } }
+            item { ToolButton("sparkle", "مساعد") { persist(); state.screen = Screen.Assistant(note.id) } }
+            item { ToolDivider() }
+            item { ToolButton("settings", "أدوات") { showTools = true } }
+        }
+
+        // Pen colours and widths sit under the tools, like the tablet's ink strip.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (c in PEN_COLORS) {
+                Box(
+                    Modifier.size(22.dp).clip(RoundedCornerShape(11.dp)).background(c)
+                        .border(
+                            width = if (shade == c) 1.5.dp else 0.dp,
+                            color = InkBlack.copy(alpha = if (shade == c) 0.7f else 0f),
+                            shape = RoundedCornerShape(11.dp),
                         )
-                    }
-                }
+                        .clickable { shade = c; tool = InkTool.PEN },
+                )
             }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (w in PEN_WIDTHS) {
-                        Box(
-                            Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
-                                .background(if (width == w) InkBlack.copy(alpha = 0.1f) else Color.Transparent)
-                                .clickable { width = w },
-                            contentAlignment = Alignment.Center,
-                        ) { Box(Modifier.size((w + 3).dp).clip(RoundedCornerShape(50)).background(InkBlack)) }
-                    }
-                }
+            ToolDivider()
+            for (w in PEN_WIDTHS) {
+                Box(
+                    Modifier.size(26.dp).clip(RoundedCornerShape(6.dp))
+                        .background(if (width == w) InkBlack.copy(alpha = 0.07f) else Color.Transparent)
+                        .clickable { width = w },
+                    contentAlignment = Alignment.Center,
+                ) { Box(Modifier.size((w + 3).dp).clip(RoundedCornerShape(50)).background(InkBlack)) }
             }
-            item { IconLink("undo", enabled = strokes.isNotEmpty()) { strokes.removeLastOrNull()?.let { redo.add(it); persist() } } }
-            item { IconLink("redo", enabled = redo.isNotEmpty()) { redo.removeLastOrNull()?.let { strokes.add(it); persist() } } }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
