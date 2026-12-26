@@ -156,8 +156,9 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Keep the release APK
-        if: startsWith(github.ref, 'refs/tags/v')
+      # Kept on every signed build, not only on a tag: the owner can install it straight from the
+      # run page to try it on a phone. A tag is still the only thing that becomes a release.
+      - name: Keep the signed APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: inkwell-release-apk
