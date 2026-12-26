@@ -138,6 +138,9 @@ class BackupEngine(
                 if (!dir.isDirectory) continue
                 for (file in dir.listFiles().orEmpty().sortedBy { it.name }) {
                     if (!file.isFile || !NAME.matches(file.name) || !allowed(folder, file.name)) continue
+                    // A marker for a recording that was still running is not data: it only means
+                    // something on the device that wrote it.
+                    if (folder == "recordings" && file.name.startsWith(PENDING)) continue
                     if (entries.size + 1 >= limits.maxEntries) {
                         throw BackupException("البيانات أكبر من الحد المسموح للنسخة (${limits.maxEntries} ملف)")
                     }
@@ -314,6 +317,16 @@ class BackupEngine(
                 throw BackupException("«${entry.name}» فيه مهمة مش سليمة")
             }
         }
+        // Markers from an interrupted recording are dropped instead of being restored: a marker
+        // would turn a half-written file into a recording the moment the app opens.
+        for (entry in entries.filter { it.folder == "recordings" && it.name.startsWith(PENDING) }) {
+            val marker = runCatching { JSONObject(File(staging, entry.path).readText()) }.getOrNull()
+                ?: throw BackupException("«${entry.name}» مش ملف سليم")
+            if (!RecordingCodec.isSafeId(marker.optString("id"))) {
+                throw BackupException("علامة تسجيل بمعرّف غير آمن: ${entry.name}")
+            }
+            File(staging, entry.path).delete()
+        }
         val audio = entries.filter { it.folder == "recordings" && !it.name.endsWith(".json") }
             .map { it.name }.toSet()
         val index = entries.firstOrNull { it.folder == "recordings" && it.name == "recordings.json" }
@@ -356,6 +369,11 @@ class BackupEngine(
      * to the old generation, so the folders can never end up from two different restores.
      */
     private fun swap(staging: File) {
+        for (folder in FOLDERS) {
+            if (File(filesDir, "$folder.restore-old").exists()) {
+                throw BackupException("في بقايا استعادة قديمة. اقفل التطبيق وافتحه تاني وجرّب.")
+            }
+        }
         val journal = File(filesDir, JOURNAL)
         val present = FOLDERS.filter { File(filesDir, it).exists() }
         journal.writeText(JSONObject().put("present", JSONArray(present)).toString())
@@ -374,10 +392,15 @@ class BackupEngine(
             throw t
         }
         journal.delete()
-        for (folder in FOLDERS) File(filesDir, "$folder.restore-old").deleteRecursively()
+        for (folder in FOLDERS) runCatching { File(filesDir, "$folder.restore-old").deleteRecursively() }
     }
 
-    /** Puts the generation that was there before the interrupted swap back in place. */
+    /**
+     * Puts the generation that was there before the interrupted swap back in place. Every step is
+     * checked, and the journal only goes away once all of them really happened: a rollback that
+     * cannot finish leaves everything where it is, so nothing is deleted on the strength of a
+     * failed move.
+     */
     private fun rollback() {
         val journal = File(filesDir, JOURNAL)
         if (!journal.isFile) return
@@ -389,14 +412,18 @@ class BackupEngine(
             val live = File(filesDir, folder)
             val old = File(filesDir, "$folder.restore-old")
             if (old.isDirectory) {
-                live.deleteRecursively()
-                old.renameTo(live)
-            } else if (folder !in present) {
+                if (live.exists() && !live.deleteRecursively()) {
+                    throw BackupException("مش قادر أرجّع مجلد $folder — سيب كل حاجة زي ما هي")
+                }
+                if (!old.renameTo(live)) {
+                    throw BackupException("مش قادر أرجّع مجلد $folder — سيب كل حاجة زي ما هي")
+                }
+            } else if (folder !in present && live.exists()) {
                 // There was nothing here before the swap, so nothing should be here now.
-                live.deleteRecursively()
+                if (!live.deleteRecursively()) throw BackupException("مش قادر أشيل مجلد $folder")
             }
         }
-        journal.delete()
+        if (!journal.delete()) throw BackupException("مش قادر أقفل سجل الاستعادة")
     }
 
     private data class DiskState(
@@ -477,6 +504,7 @@ class BackupEngine(
         const val MANIFEST = "inkwell-backup.json"
         const val FORMAT = 2
         private const val JOURNAL = ".restore-journal"
+        private const val PENDING = "pending-"
         private const val STAGING_PREFIX = ".restore-staging"
         private const val INSPECT_PREFIX = ".inspect-staging"
         private val FOLDERS = listOf("notes", "recordings", "tasks")
@@ -514,12 +542,15 @@ class BackupEngine(
         fun recoverInterrupted(filesDir: File) {
             val journal = File(filesDir, JOURNAL)
             if (journal.isFile) {
-                val rolledBack = runCatching { BackupEngine(filesDir).rollback() }.isSuccess
-                if (!rolledBack) return
+                // Throws when it cannot put the old generation back; the journal stays, and the
+                // caller must not open the app on top of a half-swapped set of folders.
+                BackupEngine(filesDir).rollback()
             }
             for (folder in FOLDERS) {
                 val old = File(filesDir, "$folder.restore-old")
-                if (old.isDirectory) old.deleteRecursively()
+                if (old.isDirectory && !old.deleteRecursively()) {
+                    throw BackupException("مش قادر أنضّف بقايا استعادة قديمة")
+                }
             }
             filesDir.listFiles().orEmpty()
                 .filter { it.isDirectory && (it.name.startsWith(STAGING_PREFIX) || it.name.startsWith(INSPECT_PREFIX)) }

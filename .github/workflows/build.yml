@@ -65,19 +65,21 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # A screen that cannot render is a broken build: it fails here, not in a summary nobody reads.
       - name: Render every screen at 360x800dp
         run: |
           set -o pipefail
-          if gradle :app:recordPaparazziDebug --no-daemon --stacktrace 2>&1 | tee /tmp/pap.log; then
-            echo "rendered"
-          else
-            {
-              echo '### Screenshot errors'
-              echo '```'
-              grep -E "^e: |error:|What went wrong|Caused by|FAILED|Execution failed" /tmp/pap.log | head -30
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          gradle :app:recordPaparazziDebug --no-daemon --stacktrace 2>&1 | tee /tmp/pap.log
+
+      - name: Screenshot errors
+        if: failure()
+        run: |
+          {
+            echo '### Screenshot errors'
+            echo '```'
+            grep -E "^e: |error:|What went wrong|Caused by|FAILED|Execution failed" /tmp/pap.log 2>/dev/null | head -30
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the rendered screens
         if: always()
@@ -165,7 +167,8 @@ jobs:
   # Screenshots go to their own branch, and only from main. Nothing else is published here.
   screens:
     needs: check
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/main')
+    # Runs on every push so a release can depend on it; only main publishes the images.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -176,6 +179,7 @@ jobs:
           path: /tmp/shots
 
       - name: Publish the rendered screens
+        if: github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -193,7 +197,7 @@ jobs:
 
   # A tag is the only thing that becomes a release, and it carries the signed release APK alone.
   release:
-    needs: [ check, signed ]
+    needs: [ check, signed, screens ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

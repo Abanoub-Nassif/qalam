@@ -510,4 +510,51 @@ class BackupTest {
         assertEquals(1, preview.notes)
         assertEquals(1, preview.tasks)
     }
+
+    @Test
+    fun exportLeavesOutARecordingThatWasStillRunning() {
+        val source = dir("pending-export")
+        write(source, "notes/n1.json", """{"id":"n1"}""")
+        write(source, "recordings/pending-$REC.json", """{"id":"$REC","noteId":"n1"}""")
+        writeBytes(source, "recordings/$REC.aac", ByteArray(64))
+        write(source, "recordings/recordings.json", """[{"id":"$REC","noteId":"n1","audio":"$REC.aac"}]""")
+
+        val other = dir("pending-live")
+        BackupEngine(other).restore(ByteArrayInputStream(export(source)))
+
+        assertFalse(File(other, "recordings/pending-$REC.json").exists())
+        assertTrue(File(other, "recordings/$REC.aac").isFile)
+    }
+
+    @Test
+    fun aMarkerInsideAnArchiveNeverLandsOnTheDevice() {
+        val zip = archiveOf(
+            listOf(
+                "notes/n1.json" to """{"id":"n1"}""".toByteArray(),
+                "recordings/pending-$REC.json" to """{"id":"$REC","noteId":"n1"}""".toByteArray(),
+                "recordings/$REC.aac" to ByteArray(64),
+                "recordings/recordings.json" to """[{"id":"$REC","noteId":"n1","audio":"$REC.aac"}]""".toByteArray(),
+            )
+        )
+        val live = dir("marker-live")
+        BackupEngine(live).restore(ByteArrayInputStream(zip))
+        assertFalse(File(live, "recordings/pending-$REC.json").exists())
+    }
+
+    @Test
+    fun leftoversFromAnEarlierRestoreBlockANewOne() {
+        val source = dir("leftover-src")
+        write(source, "notes/n1.json", """{"id":"n1"}""")
+        val zip = export(source)
+
+        val live = dir("leftover-live")
+        write(live, "notes/keep.json", """{"id":"keep"}""")
+        File(live, "notes.restore-old").mkdirs()
+        File(live, "notes.restore-old/older.json").writeText("""{"id":"older"}""")
+
+        assertThrows(BackupException::class.java) { BackupEngine(live).restore(ByteArrayInputStream(zip)) }
+        assertTrue(File(live, "notes/keep.json").isFile)
+        assertTrue(File(live, "notes.restore-old/older.json").isFile)
+        assertFalse(File(live, "notes/n1.json").exists())
+    }
 }
