@@ -61,6 +61,8 @@ fun EditorScreen(state: AppState, note: Note) {
 
     var tool by remember { mutableStateOf(InkTool.PEN) }
     var penOnly by remember { mutableStateOf(state.settings.penOnly) }
+    var tagDialog by remember { mutableStateOf(false) }
+    var draftTag by remember { mutableStateOf("") }
     var shade by remember { mutableStateOf(PEN_COLORS[0]) }
     var width by remember { mutableStateOf(PEN_WIDTHS[1]) }
     var renaming by remember { mutableStateOf(false) }
@@ -147,6 +149,27 @@ fun EditorScreen(state: AppState, note: Note) {
             }
         }
 
+        // Tags: the tablet keeps them as small labels above the page.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (t in note.tags) {
+                Box(
+                    Modifier.height(24.dp).clip(RoundedCornerShape(6.dp))
+                        .background(InkBlack.copy(alpha = 0.05f))
+                        .clickable { note.tags.remove(t); persist() }
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("#$t", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.6f)) }
+            }
+            Box(
+                Modifier.size(40.dp).clickable { draftTag = ""; tagDialog = true },
+                contentAlignment = Alignment.Center,
+            ) { InkIcon("page_add", size = 16.dp, alpha = 0.45f) }
+        }
+
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
             PaperBackground(note.paper)
             InkCanvas(
@@ -185,6 +208,32 @@ fun EditorScreen(state: AppState, note: Note) {
                 }
             }
         }
+    }
+
+    if (tagDialog) {
+        AlertDialog(
+            onDismissRequest = { tagDialog = false },
+            title = { Text("وسم", fontSize = 16.sp) },
+            text = {
+                OutlinedTextField(
+                    value = draftTag,
+                    onValueChange = { draftTag = it },
+                    singleLine = true,
+                    placeholder = { Text("مثال: اجتماع", fontSize = 13.sp) },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val next = draftTag.trim()
+                    if (next.isNotBlank() && !note.tags.contains(next)) {
+                        note.tags.add(next)
+                        persist()
+                    }
+                    tagDialog = false
+                }) { Text("ضيف") }
+            },
+            dismissButton = { TextButton(onClick = { tagDialog = false }) { Text("بلاش") } },
+        )
     }
 
     if (showTools) {

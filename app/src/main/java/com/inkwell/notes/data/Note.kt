@@ -27,6 +27,7 @@ data class Note(
     var marker: NoteMarker = NoteMarker.NONE,
     var minutes: Minutes? = null,
     var transcript: String? = null,
+    val tags: MutableList<String> = mutableListOf(),
     val pages: MutableList<NotePage> = mutableListOf(NotePage()),
 ) {
     val pageCount: Int get() = pages.size
@@ -45,6 +46,11 @@ object NoteCodec {
         root.put("paper", note.paper.name)
         root.put("marker", note.marker.name)
         note.transcript?.let { root.put("transcript", it) }
+        if (note.tags.isNotEmpty()) {
+            val tagsArr = org.json.JSONArray()
+            note.tags.forEach { tagsArr.put(it) }
+            root.put("tags", tagsArr)
+        }
         note.minutes?.let { root.put("minutes", MinutesCodec.toJson(it)) }
         val pagesArr = JSONArray()
         for (page in note.pages) {
@@ -83,6 +89,12 @@ object NoteCodec {
             transcript = if (root.has("transcript")) root.getString("transcript") else null,
             minutes = if (root.has("minutes")) MinutesCodec.fromJson(root.getJSONObject("minutes")) else null,
         )
+        root.optJSONArray("tags")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val tag = arr.optString(i).trim()
+                if (tag.isNotBlank() && !note.tags.contains(tag)) note.tags.add(tag)
+            }
+        }
         note.pages.clear()
         // version 2+: pages; version 1: a flat "strokes" array, which becomes page one.
         val pagesArr = root.optJSONArray("pages")

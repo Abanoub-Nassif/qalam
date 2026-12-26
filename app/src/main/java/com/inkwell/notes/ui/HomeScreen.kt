@@ -46,7 +46,14 @@ fun HomeScreen(state: AppState) {
 
     val visible = state.notes
         .filter { state.folder.isBlank() || it.folder == state.folder }
-        .filter { state.query.isBlank() || it.title.contains(state.query, ignoreCase = true) }
+        .filter { note ->
+            val q = state.query.trim()
+            q.isBlank() ||
+                note.title.contains(q, ignoreCase = true) ||
+                note.tags.any { it.contains(q, ignoreCase = true) } ||
+                note.transcript?.contains(q, ignoreCase = true) == true ||
+                note.folder.contains(q, ignoreCase = true)
+        }
 
     Column(Modifier.fillMaxSize().background(Paper)) {
         ScreenHeader(
