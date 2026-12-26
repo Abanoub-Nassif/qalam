@@ -2,6 +2,7 @@ package com.inkwell.notes.ink
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.inkwell.notes.ink.InkShape
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,5 +63,42 @@ class InkHitTest {
     @Test
     fun anEmptyLoopSelectsNothing() {
         assertFalse(InkHit.contains(emptyList(), 10f, 10f))
+    }
+
+    @Test
+    fun aDotHasABoxThatCanBeGrabbed() {
+        val dot = InkStroke(InkTool.PEN, Color.Black)
+        dot.add(50f, 50f, 8f)
+        val box = InkHit.bounds(listOf(dot))!!
+        assertTrue(box.width > 0f)
+        assertTrue(box.height > 0f)
+        assertEquals(46f, box.left, 0.01f)
+    }
+
+    @Test
+    fun aRectangleEdgeIsCaughtEvenThoughOnlyItsCornersAreStored() {
+        val rect = InkStroke(InkTool.PEN, Color.Black, shape = InkShape.RECT)
+        rect.add(0f, 0f, 3f)
+        rect.add(100f, 100f, 3f)
+        val onTopEdge = loop(40f, -8f, 60f, -8f, 60f, 8f, 40f, 8f)
+        assertEquals(1, InkHit.strokesIn(listOf(rect), onTopEdge).size)
+    }
+
+    @Test
+    fun anOvalEdgeIsCaughtToo() {
+        val oval = InkStroke(InkTool.PEN, Color.Black, shape = InkShape.OVAL)
+        oval.add(0f, 0f, 3f)
+        oval.add(100f, 100f, 3f)
+        // A loop over the left edge of the ellipse.
+        val leftEdge = loop(-10f, 45f, 15f, 45f, 15f, 55f, -10f, 55f)
+        assertEquals(1, InkHit.strokesIn(listOf(oval), leftEdge).size)
+    }
+
+    @Test
+    fun aShapeIsSampledAlongItsOutlineNotJustItsCorners() {
+        val rect = InkStroke(InkTool.PEN, Color.Black, shape = InkShape.RECT)
+        rect.add(0f, 0f, 3f)
+        rect.add(100f, 100f, 3f)
+        assertTrue(InkHit.samplesOf(rect).size > 20)
     }
 }

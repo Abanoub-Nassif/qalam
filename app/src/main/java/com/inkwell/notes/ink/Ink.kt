@@ -172,12 +172,14 @@ object InkHit {
         var maxY = -Float.MAX_VALUE
         for (stroke in strokes) {
             for (point in stroke.points) {
+                // The brush has width, so a dot or a straight line still has a box to grab.
+                val half = point.w * 0.5f
                 val x = point.x + stroke.dx
                 val y = point.y + stroke.dy
-                if (x < minX) minX = x
-                if (y < minY) minY = y
-                if (x > maxX) maxX = x
-                if (y > maxY) maxY = y
+                if (x - half < minX) minX = x - half
+                if (y - half < minY) minY = y - half
+                if (x + half > maxX) maxX = x + half
+                if (y + half > maxY) maxY = y + half
             }
         }
         if (minX > maxX) return null
@@ -209,12 +211,58 @@ object InkHit {
         val found = mutableListOf<InkStroke>()
         for (stroke in strokes) {
             if (stroke.tool == InkTool.ERASER || stroke.points.isEmpty()) continue
+            val samples = samplesOf(stroke)
+            if (samples.isEmpty()) continue
             var inside = 0
-            for (point in stroke.points) {
-                if (contains(loop, point.x + stroke.dx, point.y + stroke.dy)) inside++
-            }
-            if (inside > 0 && inside * 2 >= stroke.points.size) found.add(stroke)
+            for (point in samples) if (contains(loop, point.x, point.y)) inside++
+            if (inside > 0 && inside * 2 >= samples.size) found.add(stroke)
         }
         return found
+    }
+
+    /**
+     * Where a stroke actually draws. A freehand stroke is its samples; a shape is the outline
+     * between its two corners, so a rectangle's edges count even though only its corners are stored.
+     */
+    fun samplesOf(stroke: InkStroke): List<Offset> {
+        val shape = stroke.shape
+        val raw = if (shape == null || stroke.points.size < 2) {
+            stroke.points.map { Offset(it.x + stroke.dx, it.y + stroke.dy) }
+        } else {
+            val a = stroke.points.first()
+            val b = stroke.points.last()
+            val ax = a.x + stroke.dx
+            val ay = a.y + stroke.dy
+            val bx = b.x + stroke.dx
+            val by = b.y + stroke.dy
+            val out = mutableListOf<Offset>()
+            fun lerp(x0: Float, y0: Float, x1: Float, y1: Float, steps: Int) {
+                for (i in 0..steps) {
+                    val t = i.toFloat() / steps
+                    out.add(Offset(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
+                }
+            }
+            when (shape) {
+                InkShape.LINE -> lerp(ax, ay, bx, by, 8)
+                InkShape.RECT -> {
+                    lerp(ax, ay, bx, ay, 8)
+                    lerp(bx, ay, bx, by, 8)
+                    lerp(bx, by, ax, by, 8)
+                    lerp(ax, by, ax, ay, 8)
+                }
+                InkShape.OVAL -> {
+                    val cx = (ax + bx) / 2f
+                    val cy = (ay + by) / 2f
+                    val rx = kotlin.math.abs(bx - ax) / 2f
+                    val ry = kotlin.math.abs(by - ay) / 2f
+                    for (i in 0 until 24) {
+                        val angle = (2.0 * Math.PI * i / 24.0)
+                        out.add(Offset(cx + rx * kotlin.math.cos(angle).toFloat(), cy + ry * kotlin.math.sin(angle).toFloat()))
+                    }
+                }
+            }
+            out
+        }
+        return raw
     }
 }

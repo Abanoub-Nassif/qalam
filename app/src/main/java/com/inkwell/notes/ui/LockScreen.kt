@@ -36,12 +36,19 @@ import kotlinx.coroutines.withContext
  * PIN cannot be walked through in a minute. The hash itself runs off the UI thread.
  */
 @Composable
-fun LockScreen(damaged: Boolean, onUnlock: () -> Unit, onCheck: suspend (String) -> Boolean) {
+fun LockScreen(
+    damaged: Boolean,
+    initialFails: Int,
+    initialUntil: Long,
+    onWrong: () -> Long,
+    onUnlock: () -> Unit,
+    onCheck: suspend (String) -> Boolean,
+) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
-    var attempts by remember { mutableStateOf(0) }
-    var waitUntil by remember { mutableLongStateOf(0L) }
+    var attempts by remember { mutableStateOf(initialFails) }
+    var waitUntil by remember { mutableLongStateOf(initialUntil) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
 
@@ -98,8 +105,8 @@ fun LockScreen(damaged: Boolean, onUnlock: () -> Unit, onCheck: suspend (String)
                     wrong = true
                     pin = ""
                     attempts++
-                    val seconds = minOf(30L, 1L shl minOf(attempts, 5))
-                    waitUntil = System.currentTimeMillis() + seconds * 1000L
+                    // The wait is written down, so closing the app does not clear it.
+                    waitUntil = onWrong()
                     now = System.currentTimeMillis()
                 }
             }

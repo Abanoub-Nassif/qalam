@@ -63,7 +63,13 @@ fun InkwellApp() {
     if (!unlocked) {
         LockScreen(
             damaged = state.settings.pinDamaged,
-            onUnlock = { unlocked = true },
+            initialFails = state.settings.lockFails,
+            initialUntil = state.settings.lockUntil,
+            onWrong = { state.settings.noteWrongPin(System.currentTimeMillis()) },
+            onUnlock = {
+                state.settings.clearWrongPins()
+                unlocked = true
+            },
             onCheck = { pin -> state.settings.pinMatches(pin) },
         )
         return

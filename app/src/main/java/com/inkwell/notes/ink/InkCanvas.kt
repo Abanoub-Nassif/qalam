@@ -115,6 +115,9 @@ fun InkCanvas(
                                     lastX = change.position.x
                                     lastY = change.position.y
                                 } else {
+                                    // Historical samples too, so a fast loop is not a few straight
+                                    // segments that miss the ink it went round.
+                                    for (h in change.historical) loop?.add(h.position)
                                     loop?.add(change.position)
                                     lasso.value = loop
                                 }

@@ -43,11 +43,31 @@ class Settings(context: Context) {
     val hasPin: Boolean get() = pinEntry.isNotEmpty()
 
     /** True when the stored PIN cannot be read at all, so the lock screen can say so plainly. */
-    val pinDamaged: Boolean
-        get() {
-            val parts = pinEntry.split(':')
-            return pinEntry.isNotEmpty() && (parts.size != 2 || parts[0].isEmpty() || parts[1].isEmpty())
-        }
+    val pinDamaged: Boolean get() = Lock.damaged(pinEntry)
+
+    /** Wrong tries survive a restart, so closing the app is not a way to skip the wait. */
+    var lockFails: Int
+        get() = prefs.getInt("lock_fails", 0)
+        set(value) = prefs.edit().putInt("lock_fails", value).apply()
+
+    var lockUntil: Long
+        get() = prefs.getLong("lock_until", 0L)
+        set(value) = prefs.edit().putLong("lock_until", value).apply()
+
+    /** Records a wrong PIN and returns the moment the next try is allowed. */
+    fun noteWrongPin(now: Long): Long {
+        val tries = lockFails + 1
+        val seconds = minOf(30L, 1L shl minOf(tries - 1, 5))
+        val until = now + seconds * 1000L
+        lockFails = tries
+        lockUntil = until
+        return until
+    }
+
+    fun clearWrongPins() {
+        lockFails = 0
+        lockUntil = 0L
+    }
 
     fun setPin(pin: String) {
         val salt = Lock.newSalt()
@@ -59,9 +79,8 @@ class Settings(context: Context) {
     }
 
     fun pinMatches(pin: String): Boolean {
-        val parts = pinEntry.split(':')
-        if (parts.size != 2) return false
-        return Lock.matches(pin, parts[0], parts[1])
+        val parts = Lock.parse(pinEntry) ?: return false
+        return Lock.matches(pin, parts.first, parts.second)
     }
 
     companion object {

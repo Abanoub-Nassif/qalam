@@ -2,6 +2,7 @@ package com.inkwell.notes.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +29,20 @@ class LockTest {
     fun nothingMatchesWhenThereIsNoPin() {
         assertFalse(Lock.matches("1234", "", ""))
         assertFalse(Lock.matches("1234", Lock.newSalt(), ""))
+    }
+
+    @Test
+    fun aDamagedStoredPinIsDetectedByItsValueNotJustItsShape() {
+        val salt = Lock.newSalt()
+        val good = "$salt:${Lock.hash("1234", salt)}"
+        assertFalse(Lock.damaged(good))
+        assertNotNull(Lock.parse(good))
+
+        assertFalse(Lock.damaged(""))
+        assertTrue(Lock.damaged("salt"))
+        assertTrue(Lock.damaged("$salt:"))
+        assertTrue(Lock.damaged("zzz:zzz"))
+        assertTrue(Lock.damaged("$salt:" + "0".repeat(63)))
     }
 
     @Test

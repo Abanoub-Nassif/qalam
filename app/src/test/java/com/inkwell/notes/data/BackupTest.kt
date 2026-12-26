@@ -641,4 +641,28 @@ class BackupTest {
         assertFalse(File(crashed, ".restore-journal").exists())
         assertTrue(File(crashed, "notes/old.json").isFile)
     }
+
+    @Test
+    fun aRollbackWhoseRenameFailsKeepsTheJournalAndTheOldCopy() {
+        val crashed = dir("rename-fails")
+        File(crashed, "notes").mkdirs()
+        File(crashed, "notes/new.json").writeText("""{"id":"new"}""")
+        val old = File(crashed, "notes.restore-old").apply { mkdirs() }
+        File(old, "old.json").writeText("""{"id":"old"}""")
+        File(crashed, ".restore-journal").writeText("""{"present":["notes"]}""")
+
+        val failing = object : BackupFs {
+            override fun rename(from: File, to: File): Boolean = false
+            override fun delete(file: File): Boolean = !file.exists() || file.deleteRecursively()
+        }
+
+        assertThrows(BackupException::class.java) { BackupEngine.recoverInterrupted(crashed, failing) }
+        assertTrue(File(crashed, ".restore-journal").isFile)
+        assertTrue(File(old, "old.json").isFile)
+
+        // The next launch, with a working filesystem, finishes the job.
+        BackupEngine.recoverInterrupted(crashed)
+        assertTrue(File(crashed, "notes/old.json").isFile)
+        assertFalse(File(crashed, ".restore-journal").exists())
+    }
 }

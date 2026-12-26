@@ -63,9 +63,21 @@ data class BackupPreview(
  * read and checked in a staging folder first, a journal marks the swap, and a kill in the middle
  * rolls the device back to the state it was in.
  */
+/** The two file operations a restore depends on, behind a seam so a failure can be tested. */
+interface BackupFs {
+    fun rename(from: File, to: File): Boolean
+    fun delete(file: File): Boolean
+
+    object Default : BackupFs {
+        override fun rename(from: File, to: File): Boolean = from.renameTo(to)
+        override fun delete(file: File): Boolean = !file.exists() || file.deleteRecursively()
+    }
+}
+
 class BackupEngine(
     private val filesDir: File,
     private val limits: BackupLimits = BackupLimits(),
+    private val fs: BackupFs = BackupFs.Default,
 ) {
 
     fun exportTo(out: OutputStream): BackupSummary = exclusive { writeArchive(out) }
@@ -448,18 +460,18 @@ class BackupEngine(
             val live = File(filesDir, folder)
             val old = File(filesDir, "$folder.restore-old")
             if (old.isDirectory) {
-                if (live.exists() && !live.deleteRecursively()) {
+                if (live.exists() && !fs.delete(live)) {
                     throw BackupException("مش قادر أرجّع مجلد $folder — سيب كل حاجة زي ما هي")
                 }
-                if (!old.renameTo(live)) {
+                if (!fs.rename(old, live)) {
                     throw BackupException("مش قادر أرجّع مجلد $folder — سيب كل حاجة زي ما هي")
                 }
             } else if (folder !in present && live.exists()) {
                 // There was nothing here before the swap, so nothing should be here now.
-                if (!live.deleteRecursively()) throw BackupException("مش قادر أشيل مجلد $folder")
+                if (!fs.delete(live)) throw BackupException("مش قادر أشيل مجلد $folder")
             }
         }
-        if (!journal.delete()) throw BackupException("مش قادر أقفل سجل الاستعادة")
+        if (!fs.delete(journal)) throw BackupException("مش قادر أقفل سجل الاستعادة")
     }
 
     private data class DiskState(
@@ -582,12 +594,12 @@ class BackupEngine(
          * anything temporary is swept away. It never throws, and it leaves the journal in place if it
          * could not finish, so the next launch tries again instead of losing the old generation.
          */
-        fun recoverInterrupted(filesDir: File) {
+        fun recoverInterrupted(filesDir: File, fs: BackupFs = BackupFs.Default) {
             val journal = File(filesDir, JOURNAL)
             if (journal.isFile) {
                 // Throws when it cannot put the old generation back; the journal stays, and the
                 // caller must not open the app on top of a half-swapped set of folders.
-                BackupEngine(filesDir).rollback()
+                BackupEngine(filesDir, fs = fs).rollback()
             }
             for (folder in FOLDERS) {
                 val old = File(filesDir, "$folder.restore-old")

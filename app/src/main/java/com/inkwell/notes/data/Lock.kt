@@ -37,6 +37,20 @@ object Lock {
 
     fun acceptable(pin: String): Boolean = pin.length in 4..8 && pin.all { it.isDigit() }
 
+    /** Splits a stored "salt:hash", or null when it is not a pair of hex values of the right size. */
+    fun parse(entry: String): Pair<String, String>? {
+        val parts = entry.split(':')
+        if (parts.size != 2) return null
+        if (!SALT_HEX.matches(parts[0]) || !HASH_HEX.matches(parts[1])) return null
+        return parts[0] to parts[1]
+    }
+
+    /** A stored value that is there but unreadable: locked, and nothing can open it. */
+    fun damaged(entry: String): Boolean = entry.isNotEmpty() && parse(entry) == null
+
+    private val SALT_HEX = Regex("[0-9a-f]{32}")
+    private val HASH_HEX = Regex("[0-9a-f]{64}")
+
     /** Plain hex, so the stored value does not depend on a Base64 class the phone may not have. */
     private fun encode(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
