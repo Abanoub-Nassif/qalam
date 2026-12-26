@@ -16,6 +16,8 @@ data class Recording(
     val createdAt: Long,
     val durationMs: Long,
     var transcript: String? = null,
+    /** The same words, each with the moment it was said. */
+    var lines: List<TranscriptLine> = emptyList(),
 )
 
 object RecordingCodec {
@@ -40,6 +42,13 @@ object RecordingCodec {
             o.put("createdAt", r.createdAt)
             o.put("durationMs", r.durationMs)
             r.transcript?.let { o.put("transcript", it) }
+            if (r.lines.isNotEmpty()) {
+                val linesArr = JSONArray()
+                for (line in r.lines) {
+                    linesArr.put(org.json.JSONObject().put("t", line.timeMs).put("s", line.text))
+                }
+                o.put("lines", linesArr)
+            }
             arr.put(o)
         }
         return arr.toString()
@@ -60,6 +69,12 @@ object RecordingCodec {
                 createdAt = o.optLong("createdAt", 0L),
                 durationMs = o.optLong("durationMs", 0L),
                 transcript = if (o.has("transcript")) o.getString("transcript") else null,
+                lines = o.optJSONArray("lines")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { index ->
+                        val line = arr.optJSONObject(index) ?: return@mapNotNull null
+                        TranscriptLine(line.optLong("t", 0L), line.optString("s"))
+                    }
+                }.orEmpty(),
             )
         }
     }.getOrDefault(emptyList())

@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,6 +65,9 @@ fun RecordScreen(state: AppState, note: Note) {
     var currentId by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var openTranscript by remember { mutableStateOf<Recording?>(null) }
+    var editingTranscript by remember { mutableStateOf(false) }
+    var draftTranscript by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<String?>(null) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
 
@@ -99,6 +105,22 @@ fun RecordScreen(state: AppState, note: Note) {
         if (recording != null) message = "التسجيل اتحفظ."
     }
 
+    fun playFrom(recording: Recording, fromMs: Long) {
+        runCatching { player?.release() }
+        player = null
+        playing = null
+        val mp = MediaPlayer()
+        runCatching {
+            mp.setDataSource(recording.path)
+            mp.prepare()
+            mp.seekTo(fromMs.coerceAtLeast(0L).toInt())
+            mp.start()
+            player = mp
+            playing = recording.id
+            mp.setOnCompletionListener { playing = null }
+        }.onFailure { message = "مش قادر أشغّل التسجيل." }
+    }
+
     fun play(recording: Recording) {
         if (playing == recording.id) {
             runCatching { player?.stop() }
@@ -125,13 +147,14 @@ fun RecordScreen(state: AppState, note: Note) {
         state.withConsent {
             busy = true
             scope.launch {
-                runCatching { state.gemini.transcribe(File(recording.path)) }
-                    .onSuccess {
-                        recording.transcript = it
+                runCatching { state.gemini.transcribe(File(recording.path), recording.durationMs) }
+                    .onSuccess { lines ->
+                        recording.lines = lines
+                        recording.transcript = com.inkwell.notes.data.Transcript.plain(lines)
                         state.updateRecording(recording)
-                        note.transcript = it
+                        note.transcript = recording.transcript
                         state.saveNote(note)
-                        message = "التفريغ جاهز."
+                        message = "التفريغ جاهز — اضغط على السطر تسمع لحظته."
                     }
                     .onFailure { message = it.message ?: "فشل التفريغ." }
                 busy = false
@@ -217,7 +240,18 @@ fun RecordScreen(state: AppState, note: Note) {
                         Column(Modifier.weight(1f)) {
                             Text(formatClock(r.durationMs), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkBlack)
                             Text(formatDate(r.createdAt), fontSize = 11.sp, color = InkBlack.copy(alpha = 0.5f))
-                            if (r.transcript != null) Text("متفّرغ", fontSize = 10.sp, color = InkBlack.copy(alpha = 0.5f))
+                            if (r.transcript != null) {
+                                Text(
+                                    "متفّرغ — اضغط تسمع لحظة أي سطر",
+                                    fontSize = 10.sp,
+                                    color = InkBlack.copy(alpha = 0.5f),
+                                    modifier = Modifier.clickable {
+                                        draftTranscript = r.transcript.orEmpty()
+                                        editingTranscript = false
+                                        openTranscript = r
+                                    },
+                                )
+                            }
                         }
                         IconLink(if (playing == r.id) "pause" else "play", label = if (playing == r.id) "إيقاف" else "تشغيل") { play(r) }
                         IconLink("sparkle", label = "تفريغ") { transcribe(r) }
@@ -227,6 +261,62 @@ fun RecordScreen(state: AppState, note: Note) {
             }
             item { VSpace(24.dp) }
         }
+    }
+
+    openTranscript?.let { recording ->
+        AlertDialog(
+            onDismissRequest = { openTranscript = null },
+            title = { Text(if (editingTranscript) "تعديل التفريغ" else "التفريغ", fontSize = 16.sp) },
+            text = {
+                if (editingTranscript) {
+                    OutlinedTextField(
+                        value = draftTranscript,
+                        onValueChange = { draftTranscript = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        for (line in recording.lines) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { playFrom(recording, line.timeMs) }.padding(vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    com.inkwell.notes.data.Transcript.format(line.timeMs),
+                                    fontSize = 11.sp,
+                                    color = InkBlack.copy(alpha = 0.45f),
+                                )
+                                Text(line.text, fontSize = 13.sp, color = InkBlack)
+                            }
+                        }
+                        if (recording.lines.isEmpty()) {
+                            Text(recording.transcript.orEmpty(), fontSize = 13.sp, color = InkBlack)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (editingTranscript) {
+                        val text = draftTranscript.trim()
+                        recording.transcript = text
+                        recording.lines = com.inkwell.notes.data.Transcript.parse(text)
+                        state.updateRecording(recording)
+                        note.transcript = text
+                        state.saveNote(note)
+                        editingTranscript = false
+                    } else {
+                        draftTranscript = recording.transcript.orEmpty()
+                        editingTranscript = true
+                    }
+                }) { Text(if (editingTranscript) "حفظ" else "تعديل") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (editingTranscript) editingTranscript = false else openTranscript = null
+                }) { Text("بلاش") }
+            },
+        )
     }
 
     val text = message

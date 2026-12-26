@@ -4,6 +4,8 @@ import android.util.Base64
 import com.inkwell.notes.data.ActionItem
 import com.inkwell.notes.data.Minutes
 import com.inkwell.notes.data.Settings
+import com.inkwell.notes.data.Transcript
+import com.inkwell.notes.data.TranscriptLine
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -29,12 +31,13 @@ class GeminiClient(private val settings: Settings) {
 
     fun configured(): Boolean = settings.geminiKey.isNotBlank()
 
-    suspend fun transcribe(audio: File): String {
+    suspend fun transcribe(audio: File, durationMs: Long = 0L): List<TranscriptLine> {
         if (!configured()) throw Failure("مفتاح Gemini مش متسجل. سجّله من الإعدادات.")
         if (!audio.exists()) throw Failure("ملف التسجيل مش موجود.")
         val ranges = withContext(Dispatchers.IO) { chunkRanges(audio) }
         if (ranges.isEmpty()) throw Failure("ملف التسجيل فاضي.")
-        val pieces = mutableListOf<String>()
+        val pieces = mutableListOf<TranscriptLine>()
+        val total = audio.length().coerceAtLeast(1L)
         for ((offset, length) in ranges) {
             // One piece in memory at a time: a 32-bit phone cannot hold a whole long recording twice.
             val bytes = withContext(Dispatchers.IO) { readRange(audio, offset, length) }
@@ -47,9 +50,12 @@ class GeminiClient(private val settings: Settings) {
                 })))
                 put("generationConfig", JSONObject().put("temperature", 0.1))
             }
-            pieces += call(body).trim()
+            // Each piece is transcribed on its own, so its stamps are moved to where the piece
+            // starts in the recording. The bitrate is constant, so bytes map to time evenly.
+            val startMs = if (durationMs > 0) durationMs * offset / total else 0L
+            pieces += Transcript.parse(call(body).trim(), startMs)
         }
-        return pieces.filter { it.isNotBlank() }.joinToString("\n\n")
+        return pieces.filter { it.text.isNotBlank() }
     }
 
     /**
@@ -211,7 +217,9 @@ class GeminiClient(private val settings: Settings) {
         // ~1.4s of audio at 96 kbps, repeated at the start of the next piece.
         private const val OVERLAP_BYTES = 16L * 1024
         private const val TRANSCRIBE_PROMPT =
-            "فرّغ التسجيل الصوتي ده بالحرف بنفس اللغة المنطوقة (عربي غالبًا). اكتب النص فقط من غير أي تعليق أو عناوين."
+            "فرّغ التسجيل الصوتي ده بالحرف بنفس اللغة المنطوقة (عربي غالبًا). " +
+                "اكتب كل جملة في سطر، وابدأ كل سطر بالتوقيت بالشكل [mm:ss] من أول الملف. " +
+                "من غير أي تعليق أو عناوين أو شرح."
         private val MINUTES_PROMPT = """
             انت بتكتب محضر اجتماع من نص تفريغ. رجّع JSON فقط بالشكل ده:
             {"summary":"...","decisions":["..."],"actions":[{"text":"...","owner":"","timestamp":"00:00"}],"attendees":["..."]}
