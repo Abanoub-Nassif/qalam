@@ -16,6 +16,8 @@ import java.util.zip.CRC32
 
 class BackupTest {
 
+    private val REC = "11111111-2222-3333-4444-555555555555"
+
     @get:Rule
     val tmp = TemporaryFolder()
 
@@ -106,8 +108,9 @@ class BackupTest {
     fun exportThenRestoreRoundTrips() {
         val source = dir("source")
         write(source, "notes/n1.json", """{"id":"n1"}""")
-        writeBytes(source, "recordings/11111111-2222-3333-4444-555555555555.aac", ByteArray(500) { 7 })
-        write(source, "tasks/t1.json", "[]")
+        writeBytes(source, "recordings/$REC.aac", ByteArray(500) { 7 })
+        write(source, "recordings/recordings.json", """[{"id":"$REC","noteId":"n1","audio":"$REC.aac","createdAt":1,"durationMs":2}]""")
+        write(source, "tasks/tasks.json", "[]")
         val zip = export(source)
 
         val other = dir("other-device")
@@ -117,8 +120,8 @@ class BackupTest {
         assertEquals(1, summary.recordings)
         assertEquals(1, summary.tasks)
         assertTrue(File(other, "notes/n1.json").isFile)
-        assertTrue(File(other, "recordings/11111111-2222-3333-4444-555555555555.aac").isFile)
-        assertTrue(File(other, "tasks/t1.json").isFile)
+        assertTrue(File(other, "recordings/$REC.aac").isFile)
+        assertTrue(File(other, "tasks/tasks.json").isFile)
     }
 
     @Test
@@ -295,5 +298,78 @@ class BackupTest {
         BackupEngine.recoverInterrupted(crashed)
         assertEquals("new", File(crashed, "notes/a.json").readText())
         assertFalse(old.exists())
+    }
+
+    // ---- one generation, not a mix ----
+
+    private fun archiveOf(files: List<Pair<String, ByteArray>>): ByteArray {
+        val entries = files.map { Triple(it.first, it.second, sha256Of(it.second)) }
+        val total = files.sumOf { it.second.size.toLong() }
+        return rawZip(files + (BackupEngine.MANIFEST to manifestFor(entries, total).toByteArray()))
+    }
+
+    @Test
+    fun rejectsANoteFileThatCarriesAnotherNotesId() {
+        val zip = archiveOf(listOf("notes/a.json" to """{"id":"other"}""".toByteArray()))
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAnIndexThatPointsAtMissingAudio() {
+        val index = """[{"id":"$REC","noteId":"n1","audio":"$REC.aac"}]""".toByteArray()
+        val zip = archiveOf(
+            listOf(
+                "notes/n1.json" to """{"id":"n1"}""".toByteArray(),
+                "recordings/recordings.json" to index,
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsAudioTheIndexDoesNotKnowAbout() {
+        val index = """[{"id":"$REC","noteId":"n1","audio":"$REC.aac"}]""".toByteArray()
+        val zip = archiveOf(
+            listOf(
+                "notes/n1.json" to """{"id":"n1"}""".toByteArray(),
+                "recordings/recordings.json" to index,
+                "recordings/$REC.aac" to ByteArray(64),
+                "recordings/22222222-2222-3333-4444-555555555555.aac" to ByteArray(64),
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun rejectsARecordingWhoseNoteIsNotInTheArchive() {
+        val index = """[{"id":"$REC","noteId":"n2","audio":"$REC.aac"}]""".toByteArray()
+        val zip = archiveOf(
+            listOf(
+                "notes/n1.json" to """{"id":"n1"}""".toByteArray(),
+                "recordings/recordings.json" to index,
+                "recordings/$REC.aac" to ByteArray(64),
+            )
+        )
+        assertThrows(BackupException::class.java) { BackupEngine(dir()).inspect(ByteArrayInputStream(zip)) }
+    }
+
+    @Test
+    fun theFingerprintPinsTheBytesThatWerePreviewed() {
+        val source = dir("fp")
+        write(source, "notes/n1.json", """{"id":"n1"}""")
+        val zip = export(source)
+
+        val engine = BackupEngine(dir("fp-live"))
+        val preview = engine.inspect(ByteArrayInputStream(zip))
+        assertEquals(preview.fingerprint, engine.inspect(ByteArrayInputStream(zip)).fingerprint)
+
+        assertThrows(BackupException::class.java) {
+            engine.restore(ByteArrayInputStream(zip), "0".repeat(64))
+        }
+        assertFalse(File(tmp.root, "fp-live/notes/n1.json").exists())
+
+        val summary = engine.restore(ByteArrayInputStream(zip), preview.fingerprint)
+        assertEquals(1, summary.notes)
+        assertTrue(File(tmp.root, "fp-live/notes/n1.json").isFile)
     }
 }

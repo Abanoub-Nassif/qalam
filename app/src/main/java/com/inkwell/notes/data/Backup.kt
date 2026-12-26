@@ -45,6 +45,8 @@ data class BackupPreview(
     val currentRecordings: Int,
     val currentTasks: Int,
     val removed: Int,
+    /** Pins the exact bytes that were checked, so a restore can refuse a file that changed since. */
+    val fingerprint: String,
 )
 
 /**
@@ -118,24 +120,38 @@ class BackupEngine(
         return summary.copy(bytes = target.length())
     }
 
-    /** Reads and verifies the whole archive without touching the device. */
+    /**
+     * Reads, verifies and understands the whole archive without touching the live folders: the bytes
+     * land in a temporary folder, get checked entry by entry, and the cross-references between the
+     * notes, the recordings and their index all have to hold. The fingerprint that comes back pins
+     * these exact bytes, so [restore] can refuse a file that changed after the preview.
+     */
     fun inspect(input: InputStream): BackupPreview {
-        val entries = read(input, null)
-        val disk = diskEntries()
-        val inBackup = entries.map { it.path }.toSet()
-        return BackupPreview(
-            notes = entries.count { it.isNote() },
-            recordings = entries.count { it.isRecording() },
-            tasks = entries.count { it.isTask() },
-            bytes = entries.sumOf { it.size },
-            currentNotes = disk.count { it.isNote() },
-            currentRecordings = disk.count { it.isRecording() },
-            currentTasks = disk.count { it.isTask() },
-            removed = disk.count { it.path !in inBackup },
-        )
+        val staging = File(filesDir, INSPECT_STAGING)
+        staging.deleteRecursively()
+        if (!staging.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت للفحص")
+        try {
+            val entries = read(input, staging)
+            validate(staging, entries)
+            val disk = diskEntries()
+            val inBackup = entries.map { it.path }.toSet()
+            return BackupPreview(
+                notes = entries.count { it.isNote() },
+                recordings = entries.count { it.isRecording() },
+                tasks = entries.count { it.isTask() },
+                bytes = entries.sumOf { it.size },
+                currentNotes = disk.count { it.isNote() },
+                currentRecordings = disk.count { it.isRecording() },
+                currentTasks = disk.count { it.isTask() },
+                removed = disk.count { it.path !in inBackup },
+                fingerprint = fingerprint(entries),
+            )
+        } finally {
+            staging.deleteRecursively()
+        }
     }
 
-    fun restore(input: InputStream): BackupSummary {
+    fun restore(input: InputStream, expectedFingerprint: String? = null): BackupSummary {
         val staging = File(filesDir, STAGING)
         staging.deleteRecursively()
         if (!staging.mkdirs()) throw BackupException("مش قادر أجهز مكان مؤقت للاستعادة")
@@ -146,12 +162,74 @@ class BackupEngine(
             throw t
         }
         try {
+            validate(staging, entries)
+            if (expectedFingerprint != null && fingerprint(entries) != expectedFingerprint) {
+                throw BackupException("الملف اتغيّر بعد ما اتفحص. اختاره تاني واتأكد من اللي جواه.")
+            }
             swap(staging)
         } catch (t: Throwable) {
             staging.deleteRecursively()
             throw t
         }
         return summary(entries, entries.sumOf { it.size })
+    }
+
+    /**
+     * The archive has to be one generation of the app's data, not a mix: every note file carries its
+     * own id, every recording in the index has its audio here, every recording belongs to a note
+     * that is here too, and no audio is left over that the index does not know about.
+     */
+    private fun validate(staging: File, entries: List<BackupEntry>) {
+        val noteIds = mutableSetOf<String>()
+        for (entry in entries.filter { it.isNote() }) {
+            val note = runCatching { JSONObject(File(staging, entry.path).readText()) }.getOrNull()
+                ?: throw BackupException("«${entry.name}» مش ملف ملاحظة سليم")
+            val id = note.optString("id")
+            if (id.isEmpty()) throw BackupException("ملاحظة من غير معرّف: ${entry.name}")
+            if (id != entry.name.removeSuffix(".json")) {
+                throw BackupException("ملف «${entry.name}» جواه ملاحظة تانية — النسخة مخلوطة")
+            }
+            if (!noteIds.add(id)) throw BackupException("ملاحظة مكررة في النسخة: $id")
+        }
+        for (entry in entries.filter { it.isTask() }) {
+            val text = File(staging, entry.path).readText()
+            val readable = runCatching { JSONArray(text) }.isSuccess || runCatching { JSONObject(text) }.isSuccess
+            if (!readable) throw BackupException("«${entry.name}» مش JSON سليم")
+        }
+        val audio = entries.filter { it.folder == "recordings" && !it.name.endsWith(".json") }
+            .map { it.name }.toSet()
+        val index = entries.firstOrNull { it.folder == "recordings" && it.name == "recordings.json" }
+        if (index == null) {
+            if (audio.isNotEmpty()) throw BackupException("النسخة فيها تسجيلات من غير فهرس")
+            return
+        }
+        val array = runCatching { JSONArray(File(staging, index.path).readText()) }.getOrNull()
+            ?: throw BackupException("فهرس التسجيلات تالف")
+        val used = mutableSetOf<String>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: throw BackupException("فهرس التسجيلات تالف")
+            val id = item.optString("id")
+            if (!RecordingCodec.isSafeId(id)) throw BackupException("تسجيل بمعرّف غير آمن في الفهرس")
+            if (!used.add(id)) throw BackupException("تسجيل مكرر في الفهرس: $id")
+            val name = item.optString("audio").ifBlank { File(item.optString("path")).name }
+            if (name !in audio) throw BackupException("الفهرس بيشاور على تسجيل مش موجود في النسخة: $name")
+            val noteId = item.optString("noteId")
+            if (noteId.isNotEmpty() && noteId !in noteIds) {
+                throw BackupException("تسجيل تابع لملاحظة مش موجودة في النسخة: $noteId")
+            }
+        }
+        val stray = audio.firstOrNull { name -> used.none { name.startsWith("$it.") } }
+        if (stray != null) throw BackupException("ملف صوت في النسخة مش في الفهرس: $stray")
+    }
+
+    /** Pins exactly these entries: their paths, sizes and hashes. */
+    private fun fingerprint(entries: List<BackupEntry>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (entry in entries.sortedBy { it.path }) {
+            val line = "${entry.path}\u0000${entry.size}\u0000${entry.sha256}\n"
+            digest.update(line.toByteArray(Charsets.UTF_8))
+        }
+        return hex(digest.digest())
     }
 
     private fun manifest(entries: List<BackupEntry>, total: Long): JSONObject {
@@ -324,6 +402,7 @@ class BackupEngine(
         const val MANIFEST = "inkwell-backup.json"
         const val FORMAT = 2
         private const val STAGING = ".restore-staging"
+        private const val INSPECT_STAGING = ".inspect-staging"
         private val FOLDERS = listOf("notes", "recordings", "tasks")
 
         /** Only the app's own file types travel: note and task JSON, and the audio it records. */
@@ -360,6 +439,7 @@ class BackupEngine(
                 }
             }
             File(filesDir, STAGING).deleteRecursively()
+            File(filesDir, INSPECT_STAGING).deleteRecursively()
         }
     }
 }
@@ -387,8 +467,9 @@ object Backup {
         context.contentResolver.openInputStream(uri)?.use { BackupEngine(context.filesDir).inspect(it) }
             ?: throw BackupException("مش قادر أقرا الملف ده")
 
-    fun restore(context: Context, uri: Uri): BackupSummary =
-        context.contentResolver.openInputStream(uri)?.use { BackupEngine(context.filesDir).restore(it) }
+    fun restore(context: Context, uri: Uri, expectedFingerprint: String? = null): BackupSummary =
+        context.contentResolver.openInputStream(uri)
+            ?.use { BackupEngine(context.filesDir).restore(it, expectedFingerprint) }
             ?: throw BackupException("مش قادر أقرا الملف ده")
 
     fun recoverInterrupted(context: Context) = BackupEngine.recoverInterrupted(context.filesDir)

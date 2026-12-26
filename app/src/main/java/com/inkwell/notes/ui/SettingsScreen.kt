@@ -168,9 +168,12 @@ fun SettingsScreen(state: AppState) {
                     enabled = preview != null && !checking,
                     onClick = {
                         val target = uri
+                        val expected = preview?.fingerprint
                         pendingRestore = null
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { runCatching { Backup.restore(context, target) } }
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { Backup.restore(context, target, expected) }
+                            }
                             // Whatever happened, the disk is the truth: read it back so the app never
                             // shows a state that a failed attempt left behind.
                             state.reload()
